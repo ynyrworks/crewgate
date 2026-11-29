@@ -112,6 +112,11 @@ async function run(argv, ctx) {
     const detail = seen.rows.filter((r) => r.last || hookseen.LIFECYCLE.includes(r.event)).map(fmt).join('; ');
     add('hookseen', seen.missing.length ? 'warn' : 'ok', seen.missing.length
       ? `${ctx.t('wf.doctor.hookSeenMissing', { events: seen.missing.join(', ') })} (${detail})` : detail);
+    // Codex hooks: only in a project with a .codex folder. The record is keyed by event name alone, so it cannot say which engine fired one.
+    if (wtRoot && fs.existsSync(path.join(wtRoot, '.codex'))) {
+      const last = seen.rows.map((r) => r.last).filter(Boolean).sort().pop();
+      add('codexhooks', 'ok', last ? ctx.t('wf.doctor.codexHooksSome', { last }) : ctx.t('wf.doctor.codexHooksNone'));
+    }
     const dups = store.workDuplicates(proj.id);
     if (dups.length) add('work', 'warn', ctx.t('wf.doctor.workDuplicates', { items: dups.map((x) => `${x.stream} / ${x.title} (${x.count})`).join('; ') }));
   }

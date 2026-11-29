@@ -71,7 +71,8 @@ async function run(argv, ctx) {
   const root = project.detectWorkTree(ctx.cwd) || ctx.cwd;
   const res = init(root, { lang: a.lang || ctx.langOption, force: a.force, resetReviewFiles: a.resetReviewFiles, fallbackLang: ctx.lang });
   // Codex (experimental): asked for with --engine codex, or detected from an existing .codex folder
-  if (a.engine === 'codex' || (a.engine !== 'claude' && codexinit.detectCodex(root))) {
+  const codexRan = a.engine === 'codex' || (a.engine !== 'claude' && codexinit.detectCodex(root));
+  if (codexRan) {
     res.files.push(...codexinit.codexInit(root, config.load(root).config, { force: a.force }));
   }
   try { require('../core/clishim').write(); } catch { /* scripts lose a convenience; init goes on */ }
@@ -100,6 +101,11 @@ async function run(argv, ctx) {
       L.push(ctx.t('wf.init.engineAddWith', { command: p.command }));
     }
     L.push(ctx.t('wf.init.engineNothingWritten'));
+  }
+  if (codexRan) {
+    // the three things only a person can do; Crewgate lists them and does none of them
+    res.manual_steps = [1, 2, 3].map((n) => ctx.t(`wf.init.codexManual${n}`));
+    L.push('', ctx.t('wf.init.codexManualTitle'), ...res.manual_steps.map((s, i) => `  ${i + 1}. ${s}`));
   }
   ctx.emit(res, L);
   return 0;
