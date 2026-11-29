@@ -1,0 +1,9 @@
+{
+  "status.line": "{name}  {path}  tasks: {tasks}; plans in progress: {plans}; worktrees left: {worktrees}",
+  "status.unreadable": "{name}  {path}  unreadable: {reason}",
+  "status.notChecked": "{name}  {path}  not checked: time limit",
+  "status.totals": "Total: {projects} projects; tasks: {tasks}; plans in progress: {plans}; worktrees left: {worktrees} ({ms} ms)",
+  "status.noTasks": "none",
+  "status.none": "Not inside a registered project (use crew status --all for every project)",
+  "status.badTimeout": "--timeout takes a number of seconds, got: {value}"
+}
