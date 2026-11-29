@@ -112,3 +112,17 @@ test('an engine without a worker definition is refused by task run before anythi
   assert.ok(!fs.existsSync(s.wt));
   assert.equal(u.crewJson(['task', 'show', s.task.id], s.repo).data.task.state, 'created');
 });
+
+test('a worker with prompt "stdin" or result "stdout" is refused by task run before anything starts', () => {
+  for (const worker of [{ args: ['exec'], prompt: 'stdin' }, { args: ['exec'], result: 'stdout' }]) {
+    const s = setup({ codex: { command: 'codex', args: [], worker } });
+    const r = s.run();
+    assert.equal(r.code, 1, r.err);
+    assert.match(r.err, /supports only prompt "file" and result "file"/);
+    assert.match(r.err, /engines\.codex\.worker/);
+    assert.ok(!fs.existsSync(s.log), 'the engine was not started');
+    assert.ok(!fs.existsSync(s.wt), 'no worktree was made');
+    assert.ok(!fs.existsSync(path.join(s.dir, 'worker-prompt.md')), 'no prompt file was written');
+    assert.equal(u.crewJson(['task', 'show', s.task.id], s.repo).data.task.state, 'created');
+  }
+});
