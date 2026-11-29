@@ -424,11 +424,11 @@ crew review run <task> --engine codex
 
 crewgate builds a prompt (brief, review rules, diff), passes it on stdin, extracts the JSON array of findings
 from stdout and continues with the same filter and refute stages. Add your own engine under `engines` in the
-**global** config with a `command` and `args`; the prompt is always sent on stdin. The command is looked up on
+**global** config with a `command` and `args`; the prompt is sent on stdin unless the entry says `prompt: "file"`. The command is looked up on
 `PATH` (on Windows also `.cmd`/`.bat`, started without a shell). A project's `.claude/crew.json` can only *name*
 an engine (`roles.*.engine`): an `engines` block in a project file is ignored with a warning, because a cloned
 repository must not choose which program `crew review run` starts. `crew doctor` shows whether each engine
-resolves. Codex as a worker and as an orchestrator is described in the next section.
+resolves. Steps for a new AI: [Adding a new AI](#adding-a-new-ai). Codex as a worker and as an orchestrator is described in the section after it.
 
 The refuter and the plan review use engines the same way: `roles.refuter.engine` makes `crew review filter` run the
 engine itself and save the verdicts (then run `crew review finalize`); `roles.reviewer.engine` and `roles.refuter.engine`
@@ -436,6 +436,58 @@ also apply to `crew plan review run` and `crew plan review filter` (`plan review
 engine fails (error, usage limit, timeout, no JSON in its output), crewgate prints one line with the reason and the
 Claude subagent dispatch instead, and records a `review.engine_fallback` event. Set `roles.<role>.fallback` to `none`
 to stop with the error instead (the default is `claude`).
+
+## Adding a new AI
+
+Adding an AI as a reviewer or refuter never needs a change to Crewgate's code. There are two cases.
+
+**A known engine (`codex`, `gemini`, `grok`): three steps.**
+
+1. Run `crew doctor`. Its Engine lines show which of the three are installed.
+2. Run `crew init --add-engine <name>`. It shows the entry it would add, then writes it under `engines` in the global config. It writes nothing if the command is not on `PATH`, and it never overwrites an existing entry that differs from its own (it prints both and keeps yours). `codex` is already in the default config, so there is nothing to add for it.
+3. Use it: `crew review run <task> --engine <name>`, or set `roles.reviewer.engine` (and `roles.refuter.engine`) to `<name>` in the project's `.claude/crew.json`.
+
+**An engine Crewgate does not know: three steps.**
+
+1. Check that its command starts from a terminal and can print its answer without asking questions.
+2. Write one entry by hand under `engines` in the global config (`~/.crewgate/config.json`). The key is the name you will use.
+3. Use it as in step 3 above. Run `crew doctor` to see that the command resolves.
+
+Example, the entry `crew init --add-engine grok` writes:
+
+```json
+{
+  "engines": {
+    "grok": {
+      "command": "grok",
+      "args": ["--permission-mode", "plan", "--max-turns", "30", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "prompt": "file",
+      "result": "stdout",
+      "result_path": "text"
+    }
+  }
+}
+```
+
+- `command`: the program, looked up on `PATH` (on Windows also `.cmd` and `.bat`), started without a shell. `"grok"` above.
+- `args`: its arguments. These placeholders work, also inside an element: `{cwd}` (the folder the engine runs in), `{prompt_file}`, `{result_file}`. An unknown placeholder is an error. Above, `--prompt-file {prompt_file}` hands grok the path of the prompt file.
+- `prompt`: how the prompt arrives. `stdin` is the default: the prompt is written to the engine's standard input. `file` writes it to a temporary file and puts only the path into `{prompt_file}`, so `args` must contain `{prompt_file}`. Use `file` when the command is a Windows `.cmd` wrapper (such as an npm-installed tool): a `.cmd` file cannot take a long multi-line argument, and the prompt is exactly that.
+- `result`: where the answer is. `stdout` is the default. `file` reads `{result_file}` after the run, so `args` must then contain `{result_file}` (the `codex` worker definition does this).
+- `result_path`: optional. When the engine prints a JSON object (grok with `--output-format json`), a dot path to the field that holds the findings. The output is parsed as JSON and that field, a string or an array, is searched for the JSON array of findings. Above, `"text"`.
+
+What is and is not supported:
+
+- A new engine works as **reviewer and refuter** only (`review run`, `review filter`, `plan review run`, `plan review filter`). A **worker** (`crew task run --engine <name>`) needs an `engines.<name>.worker` definition, and only `codex` has one.
+- Engines can only be defined in the **global** config. An `engines` block in a project's `.claude/crew.json` is ignored with a warning, and the project can only name an engine in `roles.*.engine`. The reason: an engine definition is a permission to run a command, and a cloned repository must not be able to grant itself that.
+- If an engine fails (error, timeout, no JSON in its output), Crewgate prints the reason and falls back to the Claude subagent, unless `roles.<role>.fallback` is `none`.
+
+What was measured, on Windows:
+
+- `grok` 1.0.92 was run for real on 2026-11-29: with the prompt in a file and on stdin; in plan mode (`--permission-mode plan`) it did not write a file it was asked to write; with `--output-format json` the answer is in the `text` field (a line of preface, then the JSON array, which Crewgate extracts). Runs took 29 to 54 seconds. In plan mode its reply is not always a bare array, so a review can fall back.
+- `gemini` 0.65.0 is **not verified**. Both test runs ended with exit 41 because no `GEMINI_API_KEY` was set, so its output shape, whether plan mode blocks writes, and its run time are unknown. The entry `crew init --add-engine gemini` writes is a best guess, and `crew init` says so. Do not rely on it until you have run it yourself.
+- `codex` as a reviewer is the default entry, and Crewgate marks it verified.
+
+What `crew doctor` shows for each engine: the command, the file it resolved to, the first line of `<command> --version`, and the login state, or "not checked" with the reason (for example "no login command known", "timed out"; only `codex` has a login command, `codex login status`). Login is checked only by `crew doctor`, never by `crew init` or `crew review run`, and each check ends after 5 seconds.
 
 ## Using with Codex (experimental)
 
@@ -450,7 +502,7 @@ codex plugin add crewgate@crewgate
 
 - **Upgrading:** run only `codex plugin marketplace upgrade crewgate`; it refreshes the installed plugin, so there is no need to run `codex plugin add` again.
 - **Trust the hooks once.** Open `/hooks` in Codex and trust the crewgate hooks; do it again after a plugin update changes a command.
-- **Set up the project:** `crew init --engine codex` adds `.codex/agents/crew-reviewer.toml`, `crew-refuter.toml` and a marked block in `AGENTS.md` (existing text is kept).
+- **Set up the project:** `crew init --engine codex` writes three agent files, `.codex/agents/crew-reviewer.toml`, `crew-refuter.toml` and `crew-investigator.toml`, and a marked block in `AGENTS.md` (existing text is kept). It ends with a list of three manual steps that only you can do: trust the hooks in `/hooks`, approve the `crew` commands or widen the sandbox, and trust the hooks again after a plugin update changes a command. Crewgate does none of them. In a project with a `.codex` folder `crew doctor` has a Codex hooks line, but today it says "cannot tell": the hook record does not separate Codex events from Claude ones.
 - **Codex as a worker** (from a Claude or a Codex orchestrator): `crew task run <id> --engine codex`. Codex edits files in the task's worktree; crewgate commits (the Codex sandbox cannot), writes the report and returns the task. Failures commit nothing and leave the worktree for inspection.
 - **Permissions.** `crew` writes under `~/.crewgate`, which Codex's default workspace-write sandbox blocks: approve the `crew` commands or run Codex with a wider sandbox. Codex subagents share the parent's sandbox and cannot commit, so workers never run as Codex subagents.
 
@@ -467,7 +519,7 @@ codex plugin add crewgate@crewgate
 - Git and gate detection reads only the command text of the Bash and PowerShell tools. A script that pushes, a configured alias, a variable (`$GIT push`), `-EncodedCommand` or a push by another tool (IDE, Git GUI, MCP server) is not seen; the gates guard against the model's ordinary habits, not against a determined bypass.
 - `gates.enforce: confirm` relies on Claude Code honouring a PreToolUse `ask`; in `claude -p` (2.1.308) the command did not run in `default`, `dontAsk` or `bypassPermissions` mode, and an interactive session in bypass-permissions mode still asked. `gate.confirmed` means the command ran after an ask was returned, not that a human clicked.
 - Codex (CLI 0.164) honours a hook's `deny`, but `ask` fails open and the command runs, so crewgate only ever sends it `deny`. This was measured with hooks in `.codex/hooks.json`; hooks installed through the plugin are not verified. Where the session id is unknown (Codex CLI), `gates.require_user_turn` falls back to the weaker `"project"` check: a message in any session of the project counts.
-- The optional Office add-on is experimental and shows activity, not results: whether a command passed is not in the data it receives. A Codex orchestrator is experimental; there is no Gemini support.
+- The optional Office add-on is experimental and shows activity, not results: whether a command passed is not in the data it receives. A Codex orchestrator is experimental. Gemini is not verified: [Adding a new AI](#adding-a-new-ai) says what was measured.
 
 ## Contributing
 

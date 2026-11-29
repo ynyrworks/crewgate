@@ -387,16 +387,68 @@ crew review run <任務> --engine codex
 ```
 
 crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸入餵進去，從標準輸出取出 JSON 陣列的發現，
-再接著走同樣的過濾與反駁階段。你也可以在**全域**設定的 `engines` 底下加自己的引擎，指定 `command` 與 `args`；提示詞一律從標準輸入傳入。
+再接著走同樣的過濾與反駁階段。你也可以在**全域**設定的 `engines` 底下加自己的引擎，指定 `command` 與 `args`；提示詞預設從標準輸入傳入，項目寫了 `prompt: "file"` 才改用檔案。
 指令依 `PATH` 尋找（Windows 也支援 `.cmd`/`.bat`，不經 shell 啟動）。專案的 `.claude/crew.json` 只能用名稱引用引擎
 （`roles.*.engine`）；專案檔裡的 `engines` 會被忽略並顯示警告，因為複製來的儲存庫不該決定 `crew review run` 要執行哪個程式。
 `crew doctor` 會顯示每個引擎是否找得到。
-Codex 當實作者與當統籌的做法見下一節。
+加一個新 AI 的步驟見[加一個新的 AI](#加一個新的-ai)。Codex 當實作者與當統籌的做法見再下一節。
 
 反駁員與計畫審查也能用引擎：`roles.refuter.engine` 會讓 `crew review filter` 自己執行引擎並存下判定（接著執行 `crew review finalize`）；
 `roles.reviewer.engine` 與 `roles.refuter.engine` 同樣適用於 `crew plan review run` 與 `crew plan review filter`（`plan review run` 也有 `--engine`）。
 引擎失敗（錯誤、用量上限、逾時、輸出裡沒有 JSON）時，crewgate 會印一行原因，改印 Claude 子代理的派工內容，並記錄 `review.engine_fallback` 事件。
 把 `roles.<角色>.fallback` 設成 `none` 則改為直接報錯停止（預設是 `claude`）。
+
+## 加一個新的 AI
+
+把 AI 加成審查員或反駁員，都不必改 Crewgate 的程式。分兩種情況。
+
+**Crewgate 已知的引擎（`codex`、`gemini`、`grok`）：三個步驟。**
+
+1. 執行 `crew doctor`，看 Engine 那幾行，就知道這三個哪些已安裝。
+2. 執行 `crew init --add-engine <名稱>`。它會先顯示要加入的項目，再寫進全域設定的 `engines`。指令不在 `PATH` 時什麼都不寫；已有內容不同的同名項目時也不會覆蓋（兩份都印出來，保留你的）。`codex` 預設就有，不必加。
+3. 使用：`crew review run <任務> --engine <名稱>`，或在專案的 `.claude/crew.json` 把 `roles.reviewer.engine`（和 `roles.refuter.engine`）設成 `<名稱>`。
+
+**Crewgate 不認識的引擎：三個步驟。**
+
+1. 先確認它的指令能在終端機啟動，而且能不問問題就把答案印出來。
+2. 在全域設定（`~/.crewgate/config.json`）的 `engines` 底下親手寫一個項目，鍵就是你之後用的名稱。
+3. 照上面的第 3 步使用。執行 `crew doctor` 確認指令找得到。
+
+範例，就是 `crew init --add-engine grok` 會寫入的項目：
+
+```json
+{
+  "engines": {
+    "grok": {
+      "command": "grok",
+      "args": ["--permission-mode", "plan", "--max-turns", "30", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "prompt": "file",
+      "result": "stdout",
+      "result_path": "text"
+    }
+  }
+}
+```
+
+- `command`：要執行的程式，依 `PATH` 尋找（Windows 也支援 `.cmd`、`.bat`），不經 shell 啟動。上例是 `"grok"`。
+- `args`：參數。這些佔位符可用，寫在元素中間也行：`{cwd}`（引擎執行的資料夾）、`{prompt_file}`、`{result_file}`。未知的佔位符會報錯。上例的 `--prompt-file {prompt_file}` 把提示檔的路徑交給 grok。
+- `prompt`：提示怎麼交給引擎。預設 `stdin`：寫進引擎的標準輸入。`file`：寫成暫存檔，只把路徑放進 `{prompt_file}`，所以 `args` 必須含 `{prompt_file}`。指令是 Windows 的 `.cmd` 包裝檔（例如用 npm 裝的工具）時請用 `file`：`.cmd` 沒辦法收很長、有多行的參數，而提示正是這樣的東西。
+- `result`：答案在哪裡。預設 `stdout`。`file` 會在執行後讀 `{result_file}`，所以 `args` 必須含 `{result_file}`（`codex` 的 worker 定義就是這樣）。
+- `result_path`：選填。引擎印出的是 JSON 物件時（例如 grok 加 `--output-format json`），用點號路徑指出放審查結果的欄位。輸出會先當 JSON 解析，再從該欄位（字串或陣列）找出 JSON 陣列。上例是 `"text"`。
+
+支援與不支援：
+
+- 新的引擎只能當**審查員和反駁員**（`review run`、`review filter`、`plan review run`、`plan review filter`）。當**實作者**（`crew task run --engine <名稱>`）需要 `engines.<名稱>.worker` 定義，而目前只有 `codex` 有。
+- 引擎只能定義在**全域**設定。專案 `.claude/crew.json` 裡的 `engines` 會被忽略並顯示警告，專案只能在 `roles.*.engine` 用名稱引用。原因：引擎定義等於允許執行一個指令，複製來的儲存庫不該能替自己授權。
+- 引擎失敗（錯誤、逾時、輸出裡沒有 JSON）時，Crewgate 會印出原因並改用 Claude 子代理，除非 `roles.<角色>.fallback` 是 `none`。
+
+實測結果（Windows）：
+
+- `grok` 1.0.92 在 2026-11-29 真的跑過：提示放檔案與走標準輸入都可以；加上計畫模式（`--permission-mode plan`），要它寫的檔案沒有被寫出；加 `--output-format json` 時答案在 `text` 欄位（一行開場白，接著是 JSON 陣列，Crewgate 會取出陣列）。每次跑 29 到 54 秒。計畫模式下它不一定只回純陣列，所以審查可能退回 Claude 子代理。
+- `gemini` 0.65.0**沒有驗證過**。兩次測試都以 exit 41 結束，因為沒有設 `GEMINI_API_KEY`，所以輸出格式、計畫模式是否擋寫入、執行時間都不知道。`crew init --add-engine gemini` 寫入的項目只是推測，`crew init` 也會這樣說明。你自己跑過之前，請不要當它可用。
+- `codex` 當審查員是預設項目，Crewgate 標記為已驗證。
+
+`crew doctor` 對每個引擎顯示：指令、找到的檔案、`<指令> --version` 的第一行，以及登入狀態，或「未檢查」加原因（例如「沒有已知的登入檢查指令」、「逾時」；目前只有 `codex` 有登入檢查指令 `codex login status`）。登入只由 `crew doctor` 檢查，`crew init` 與 `crew review run` 都不會，每次檢查最多 5 秒。
 
 ## 搭配 Codex 使用（實驗性）
 
@@ -411,7 +463,7 @@ codex plugin add crewgate@crewgate
 
 - **升級：** 只需執行 `codex plugin marketplace upgrade crewgate`，它會更新已安裝的外掛，不必再執行 `codex plugin add`。
 - **hook 要信任一次。** 在 Codex 輸入 `/hooks` 信任 crewgate 的 hook；外掛更新而指令字串改變時要再信任一次。
-- **設定專案：** `crew init --engine codex` 會新增 `.codex/agents/crew-reviewer.toml`、`crew-refuter.toml`，以及 `AGENTS.md` 裡有標記的區塊（既有內容不動）。
+- **設定專案：** `crew init --engine codex` 會寫三個代理檔：`.codex/agents/crew-reviewer.toml`、`crew-refuter.toml`、`crew-investigator.toml`，以及 `AGENTS.md` 裡有標記的區塊（既有內容不動）。最後會列出三件只有你能做的手動步驟：到 `/hooks` 信任 hooks、核准 `crew` 指令或放寬沙盒、外掛更新改了指令後再信任一次；Crewgate 一件都不代做。有 `.codex` 資料夾的專案，`crew doctor` 會有一行 Codex hooks，但目前只會說「無法判斷」：hook 紀錄分不出是 Codex 還是 Claude 的事件。
 - **Codex 當實作者**（統籌可以是 Claude 或 Codex）：`crew task run <id> --engine codex`。Codex 在任務的 worktree 內改檔；commit 由 crewgate 做（Codex 沙盒做不到），並寫報告、把任務交回。失敗時不 commit，worktree 原樣保留供檢查。
 - **權限。** `crew` 會寫入 `~/.crewgate`，Codex 預設的 workspace-write 沙盒會擋：請核准 `crew` 指令，或改用較寬的沙盒。Codex 子代理與父層共用沙盒、無法 commit，所以實作者不會以 Codex 子代理執行。
 
@@ -425,7 +477,7 @@ codex plugin add crewgate@crewgate
 - Git 與關卡偵測只讀 Bash 與 PowerShell 工具的指令文字。會推送的腳本、已設定的 alias、變數（`$GIT push`）、`-EncodedCommand`，或其他工具（IDE、Git 圖形介面、MCP 伺服器）的推送都看不到；關卡防的是模型的一般習慣，不是蓄意繞過。
 - `gates.enforce: confirm` 依賴 Claude Code 遵守 PreToolUse 的 `ask`；在 `claude -p`（2.1.308）的 `default`、`dontAsk`、`bypassPermissions` 模式下指令都沒有執行，互動式的 bypass-permissions 工作階段也照樣會詢問。`gate.confirmed` 的意思是「指令在回傳 ask 之後執行了」，不代表真有人點過。
 - Codex（CLI 0.164）會遵守 hook 回傳的 `deny`，但 `ask` 會失效並讓指令照常執行，所以 crewgate 只會回 `deny`。這是用 `.codex/hooks.json` 裡的 hook 量測的，透過外掛安裝的 hook 尚未驗證。不知道工作階段 id 時（Codex CLI），`gates.require_user_turn` 會退回較弱的「專案」判斷：專案中任何工作階段的訊息都算。
-- 選用的辦公室附加元件是實驗性的，只呈現活動、不呈現結果：指令是否成功不在它收到的資料裡。以 Codex 當統籌屬實驗性；不支援 Gemini。
+- 選用的辦公室附加元件是實驗性的，只呈現活動、不呈現結果：指令是否成功不在它收到的資料裡。以 Codex 當統籌屬實驗性。Gemini 尚未驗證：實測結果見[加一個新的 AI](#加一個新的-ai)。
 
 ## 參與貢獻
 
