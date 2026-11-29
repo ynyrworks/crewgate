@@ -351,5 +351,12 @@
   "wf.init.engineProposed": "Proposed:",
   "wf.init.engineKept": "The existing entry was kept; nothing was written. Edit the file by hand to change it.",
   "wf.init.engineAdded": "Added engines.{name} to {file}:",
-  "wf.init.engineUse": "Use it with `crew review run <task> --engine {name}`, or set roles.reviewer.engine to \"{name}\" in .claude/crew.json."
+  "wf.init.engineUse": "Use it with `crew review run <task> --engine {name}`, or set roles.reviewer.engine to \"{name}\" in .claude/crew.json.",
+  "wf.doctor.name.worktrees": "Task worktrees",
+  "wf.doctor.wtLine": "{id}  {state}  {path}  {verdict}",
+  "wf.doctor.wtRemovable": "{n} can be removed. Nothing was removed; run `{command}` to remove them.",
+  "wf.doctor.wtAccepted": "Task {id} is still accepted, but its branch {branch} is already merged into the current branch. Recording the merge is what lets its worktree be cleaned: `{command}`",
+  "wf.doctor.wtUnknown": "not recognised: {path} ({branch}); no task of this project created it, so doctor does not judge it.",
+  "wf.task.wtWhy.in-progress": "task still in progress.",
+  "wf.task.wtWhy.not-checked": "not checked: time limit."
 }

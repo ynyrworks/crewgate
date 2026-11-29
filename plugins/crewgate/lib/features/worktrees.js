@@ -100,4 +100,52 @@ function dirSize(dir, opts) {
   return { bytes, partial: false };
 }
 
-module.exports = { check, remove, dirSize };
+// Read-only survey for `crew doctor`: every task worktree on disk with the verdict of `check` (explicit, as `crew task clean`), the
+// accepted tasks whose branch is already in HEAD, and the git worktrees no task of this project knows. Removes nothing.
+// -> { rows: [{ task, state, path, removable, reason? }], accepted: [{ task, branch, commit }], unrecognised: [{ path, branch }] }
+// reason: a `check` code, 'in-progress' (task not finished) or 'not-checked' (opts.limitMs reached). opts: limitMs (default 5000), now.
+function tipOf(proj, branch) {
+  if (!branch || !/^[A-Za-z0-9][A-Za-z0-9._/@+-]*$/.test(branch) || branch.includes('..')) return '';
+  return (common.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], proj.path) || '').trim();
+}
+
+function survey(proj, taskList, cwd, cfg, opts) {
+  const o = opts || {};
+  const now = o.now || Date.now;
+  const end = now() + (o.limitMs === undefined ? 5000 : o.limitMs);
+  const rows = [];
+  const accepted = [];
+  const seen = new Set();
+  for (const task of taskList) {
+    if (task.worktree) seen.add(norm(path.resolve(proj.path, String(task.worktree))));
+    const over = now() >= end;
+    if (task.state === 'accepted' && !over) {
+      const tip = tipOf(proj, task.branch);
+      if (tip && common.git(['merge-base', '--is-ancestor', tip, 'HEAD'], proj.path) !== null) accepted.push({ task: task.id, branch: task.branch, commit: tip });
+    }
+    if (!task.worktree) continue;
+    const wt = path.resolve(proj.path, String(task.worktree));
+    if (!fs.existsSync(wt)) continue;
+    const row = { task: task.id, state: task.state, path: wt };
+    if (over) rows.push({ ...row, removable: false, reason: 'not-checked' });
+    else if (task.state !== 'merged' && task.state !== 'cancelled') rows.push({ ...row, removable: false, reason: 'in-progress' });
+    else {
+      const chk = check(proj, task, cwd, cfg, { explicit: true });
+      if (chk) rows.push({ ...row, path: chk.path, removable: chk.ok, ...(chk.reason ? { reason: chk.reason } : {}) });
+    }
+  }
+  const unrecognised = [];
+  const out = common.git(['worktree', 'list', '--porcelain'], proj.path);
+  if (out !== null) {
+    const blocks = out.split(/\r?\n\r?\n/).map((b) => b.split(/\r?\n/)).filter((b) => b[0] && b[0].startsWith('worktree '));
+    for (const b of blocks.slice(1)) {
+      const p = norm(b[0].slice(9));
+      if (seen.has(p) || p === norm(proj.path)) continue;
+      const br = (b.find((l) => l.startsWith('branch ')) || '').slice(7).replace(/^refs\/heads\//, '');
+      unrecognised.push({ path: b[0].slice(9), branch: br });
+    }
+  }
+  return { rows, accepted, unrecognised };
+}
+
+module.exports = { check, remove, dirSize, survey };
