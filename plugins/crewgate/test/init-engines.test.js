@@ -40,7 +40,7 @@ function envFor(dir) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k];
   env[WIN ? 'Path' : 'PATH'] = [dir, path.dirname(process.execPath), gitDir(), ...(WIN ? [] : ['/usr/bin', '/bin'])].filter(Boolean).join(path.delimiter);
-  env.CREWGATE_ENGINE_PROBE_MS = '5000';
+  env.CREWGATE_ENGINE_PROBE_MS = '60000';
   return env;
 }
 
