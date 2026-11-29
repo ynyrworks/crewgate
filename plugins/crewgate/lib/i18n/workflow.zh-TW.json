@@ -211,6 +211,7 @@
   "wf.doctor.engineReason.timed-out": "逾時",
   "wf.doctor.engineReason.start-failed": "無法啟動",
   "wf.doctor.engineReason.no-output": "沒有輸出",
+  "wf.doctor.engineReason.probe-off": "探測已關閉",
   "wf.doctor.nodeOld": "{v} 版本太舊，需要 Node.js 18 以上",
   "wf.doctor.noProject": "不在專案內（請先執行 `crew init`）",
   "wf.doctor.noConfig": "還沒有設定檔（{file}）；使用預設值",
