@@ -16,6 +16,7 @@ const plans = require('../core/plans');
 const account = require('../core/account');
 const boardCmd = require('./board');
 const initFeature = require('../features/init');
+const knownEngines = require('../features/knownengines');
 
 // GET http://127.0.0.1:<port>/api/health -> { state: 'running'|'down'|'other', detail }
 function probeBoard(port, timeoutMs = 1500) {
@@ -121,11 +122,22 @@ async function run(argv, ctx) {
     ? ctx.t('wf.doctor.hookErrors', { h24: hookErrors.h24.total, d7: hookErrors.d7.total, by: fmtBy(hookErrors.d7.by), file: hooklog.file() })
     : ctx.t('wf.doctor.hookErrorsNone'));
 
-  const engines = config.globalEngines();
-  for (const [name, eng] of Object.entries(engines)) {
-    const command = eng && typeof eng.command === 'string' ? eng.command : '';
-    const file = execx.resolveCommand(command, { cwd: ctx.cwd });
-    add('engine', file ? 'ok' : 'warn', ctx.t(file ? 'wf.doctor.engineOk' : 'wf.doctor.engineMissing', { name, command, file }));
+  const found = await knownEngines.detect({ cwd: ctx.cwd, env: process.env, engines: config.globalEngines() });
+  const loginText = (x) => (x.login === 'logged-in' ? ctx.t('wf.doctor.engineLoginOk')
+    : x.login === 'not-logged-in' ? ctx.t('wf.doctor.engineLoginNo')
+      : ctx.t('wf.doctor.engineLoginUnchecked', { reason: ctx.t(`wf.doctor.engineReason.${x.reason}`) }));
+  for (const x of found) {
+    const v = x.version || ctx.t('wf.doctor.engineVersionNone', { reason: ctx.t(`wf.doctor.engineReason.${x.versionReason}`) });
+    const vars = { name: x.name, command: x.command, file: x.file, version: v, login: loginText(x) };
+    let status = 'ok';
+    let detail;
+    if (x.kind === 'not-installed' && x.reason !== 'powershell-only') detail = ctx.t('wf.doctor.engineNotInstalled', vars);
+    else if (x.reason === 'powershell-only') {
+      status = x.kind === 'configured-missing' ? 'warn' : 'ok';
+      detail = ctx.t('wf.doctor.engineWrapperOnly', vars);
+    } else if (x.kind === 'configured-missing') { status = 'warn'; detail = ctx.t('wf.doctor.engineMissing', vars); }
+    else detail = ctx.t('wf.doctor.engineOk', vars) + (x.kind === 'unconfigured' ? `. ${ctx.t('wf.doctor.engineAddHint', vars)}` : '');
+    checks.push({ name: 'engine', status, detail, engine: { name: x.name, kind: x.kind, command: x.command, file: x.file, version: x.version, login: x.login, reason: x.reason } });
   }
 
   const hooksFile = path.join(common.PLUGIN_ROOT, 'hooks', 'hooks.json');
