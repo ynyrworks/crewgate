@@ -157,3 +157,22 @@ test('control: the same comparison differs after crew task clean --apply', () =>
   assert.equal(h.crew(['task', 'clean', '--apply'], main).code, 0);
   assert.notEqual(snapshot(main, dirs), before);
 });
+
+test('survey stops at the time limit: tasks not reached are not-checked and the call returns promptly', () => {
+  const worktrees = require('../lib/features/worktrees');
+  const main = project();
+  const A = merged(main, 'a');
+  const B = merged(main, 'b');
+  const C = merged(main, 'c');
+  const list = [A, B, C].map((w, i) => ({ id: w.task.id, state: 'merged', branch: `feat/${['a', 'b', 'c'][i]}`, worktree: w.wt }));
+  let calls = 0;
+  const now = () => (++calls <= 2 ? 0 : 1000);   // start + first task are inside the limit, everything after is over it
+  const t0 = Date.now();
+  const s = worktrees.survey({ path: main }, list, main, {}, { limitMs: 10, now });
+  assert.ok(Date.now() - t0 < 5000);
+  assert.equal(s.rows.length, 3);
+  assert.notEqual(s.rows[0].reason, 'not-checked');
+  assert.equal(s.rows[1].reason, 'not-checked');
+  assert.equal(s.rows[2].reason, 'not-checked');
+  assert.equal(s.rows[1].removable, false);
+});
