@@ -452,9 +452,10 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 
 實測結果（Windows）：
 
-- `grok` 1.0.92 在 2026-11-29 真的跑過：提示放檔案與走標準輸入都可以；加上計畫模式（`--permission-mode plan`），要它寫的檔案沒有被寫出；加 `--output-format json` 時答案在 `text` 欄位（一行開場白，接著是 JSON 陣列，Crewgate 會取出陣列）。簡短的測試每次跑 29 到 54 秒。計畫模式下它不一定只回純陣列，所以審查可能退回 Claude 子代理。
-- 2026-11-29 也實測過一次 120 行變更的真實審查：用了 45 個回合、約 11 分鐘，因為 grok 在計畫模式下仍會用唯讀工具讀檔、搜尋檔案。`--max-turns 30` 不夠，會以「max turns reached」結束，所以範本用 80。Crewgate 對引擎本身的上限是 15 分鐘，所以更大的變更可能退回 Claude 審查者。旁邊的測試中，在提示加一行叫 grok 不要讀檔，或加 `--reasoning-effort low`，它一個回合就答完，約 2 到 7 分鐘；使用者可以把這個選項加進自己的條目。
-- `gemini` 0.65.0**沒有驗證過**。兩次測試都以 exit 41 結束，因為沒有設 `GEMINI_API_KEY`，所以輸出格式、計畫模式是否擋寫入、執行時間都不知道。`crew init --add-engine gemini` 寫入的項目只是推測，`crew init` 也會這樣說明。你自己跑過之前，請不要當它可用。
+- `grok` 1.0.92，2026-11-29 在 Windows 上實測。在空資料夾做的小測試：提示放檔案與走標準輸入都可以；計畫模式（`--permission-mode plan`）擋下了提示要求的寫檔；加 `--output-format json` 時答案在 `text` 欄位；每次跑 29 到 54 秒。
+- 沒有加 `--reasoning-effort low` 時，透過 Crewgate 做的真實審查三次都沒有完成。用 `--max-turns 30`，約 10 分鐘後到達回合上限。用 `--max-turns 80`，grok 約 10 分鐘後自己停下（`stopReason: cancelled`），只留下一句開場白；有一次在異常大的提示上 80 秒就停了。計畫模式下 grok 仍會用唯讀工具讀取、搜尋儲存庫：一次在 Crewgate 之外的直接執行，為了 120 行的變更用了 45 個回合、64 次搜尋、49 次讀檔，約 11 分鐘。
+- 加上 `--reasoning-effort low`（內建定義現在就帶著它）後，透過 Crewgate 做的一次真實審查完成了：3 行的變更、42 秒、存下 0 個發現。這只是一次、而且是很小的變更；較大的變更沒有量測。grok 沒有回傳 JSON 陣列時，Crewgate 會說明原因並改用 Claude 審查員。Crewgate 自己對一次引擎執行的時間上限是 15 分鐘。
+- `gemini` 0.65.0**沒有驗證過**。每次執行都立刻以 exit 41 結束，因為沒有設 `GEMINI_API_KEY`，所以輸出格式與唯讀模式都不明，內建項目只是猜測。退回時 Crewgate 會顯示這個原因（例如 "When using Gemini API, you must specify the GEMINI_API_KEY environment variable. ... (exit 41)"）。
 - `codex` 當審查員是預設項目，Crewgate 標記為已驗證。
 
 `crew doctor` 對每個引擎顯示：指令、找到的檔案、`<指令> --version` 的第一行，以及登入狀態，或「未檢查」加原因（例如「沒有已知的登入檢查指令」、「逾時」；目前只有 `codex` 有登入檢查指令 `codex login status`）。登入只由 `crew doctor` 檢查，`crew init` 與 `crew review run` 都不會，每次檢查最多 5 秒。
