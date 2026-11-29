@@ -329,5 +329,20 @@
   "wf.task.cleanFailed": "not removed: {why}",
   "wf.task.cleanHint": "{n} can be removed; run crew task clean --apply to remove them.",
   "wf.task.cleanSummary": "removed {removed}, kept {kept}, freed about {freed}",
-  "wf.task.cleanAtLeast": "at least {size}"
+  "wf.task.cleanAtLeast": "at least {size}",
+  "wf.init.engineFound": "Engine found but not configured: {name} ({file}). It would add this to {config} as engines.{name}:",
+  "wf.init.engineNote": "  Note: {note}",
+  "wf.init.engineAddWith": "  To add it: {command}",
+  "wf.init.engineNothingWritten": "Nothing was written. An engine entry allows Crewgate to run that command, so it is only added when you run the command above.",
+  "wf.init.engineUnknown": "no known engine named \"{name}\" (known: {known})",
+  "wf.init.engineNotFound": "\"{command}\" for engine \"{name}\" was not found on PATH; nothing was written",
+  "wf.init.enginePs1Only": "\"{command}\" for engine \"{name}\" exists only as a PowerShell wrapper ({file}); it is not started through PowerShell, so nothing was written",
+  "wf.init.engineDefault": "{name} is already available by default; nothing was written.",
+  "wf.init.engineIdentical": "engines.{name} in {file} already equals the proposed entry; nothing was written.",
+  "wf.init.engineDiffers": "engines.{name} in {file} already exists and differs from the proposed entry.",
+  "wf.init.engineExisting": "Existing:",
+  "wf.init.engineProposed": "Proposed:",
+  "wf.init.engineKept": "The existing entry was kept; nothing was written. Edit the file by hand to change it.",
+  "wf.init.engineAdded": "Added engines.{name} to {file}:",
+  "wf.init.engineUse": "Use it with `crew review run <task> --engine {name}`, or set roles.reviewer.engine to \"{name}\" in .claude/crew.json."
 }

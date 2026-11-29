@@ -329,5 +329,20 @@
   "wf.task.cleanFailed": "未移除：{why}",
   "wf.task.cleanHint": "{n} 個可以移除；執行 crew task clean --apply 來移除。",
   "wf.task.cleanSummary": "已移除 {removed} 個，保留 {kept} 個，釋出約 {freed}",
-  "wf.task.cleanAtLeast": "至少 {size}"
+  "wf.task.cleanAtLeast": "至少 {size}",
+  "wf.init.engineFound": "找到尚未設定的引擎：{name}（{file}）。會在 {config} 加入 engines.{name}：",
+  "wf.init.engineNote": "  注意：{note}",
+  "wf.init.engineAddWith": "  要加入請執行：{command}",
+  "wf.init.engineNothingWritten": "尚未寫入任何內容。引擎項目等於允許 Crewgate 執行該指令，所以只有在你執行上面的指令時才會加入。",
+  "wf.init.engineUnknown": "沒有名為「{name}」的已知引擎（已知：{known}）",
+  "wf.init.engineNotFound": "在 PATH 找不到引擎「{name}」的「{command}」；未寫入任何內容",
+  "wf.init.enginePs1Only": "引擎「{name}」的「{command}」只有 PowerShell 包裝檔（{file}）；不會透過 PowerShell 啟動，所以未寫入任何內容",
+  "wf.init.engineDefault": "{name} 預設就可使用；未寫入任何內容。",
+  "wf.init.engineIdentical": "{file} 的 engines.{name} 已與建議項目相同；未寫入任何內容。",
+  "wf.init.engineDiffers": "{file} 的 engines.{name} 已存在，且與建議項目不同。",
+  "wf.init.engineExisting": "現有：",
+  "wf.init.engineProposed": "建議：",
+  "wf.init.engineKept": "已保留現有項目；未寫入任何內容。要修改請手動編輯該檔。",
+  "wf.init.engineAdded": "已將 engines.{name} 寫入 {file}：",
+  "wf.init.engineUse": "使用方式：`crew review run <task> --engine {name}`，或在 .claude/crew.json 把 roles.reviewer.engine 設為 \"{name}\"。"
 }
