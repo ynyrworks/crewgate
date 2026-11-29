@@ -25,6 +25,26 @@ function oneLine(text) {
   return clean((lines.length ? lines[lines.length - 1] : '').replace(/\s+/g, ' '), 200);
 }
 
+// The reason of a failed engine run: the message of a JSON error on stderr, else the last stderr line that has a letter
+// or digit (a lone brace is no reason), else the exit code.
+function failReason(r) {
+  if (r.error && r.error.message) return oneLine(r.error.message);
+  const code = r.status === null || r.status === undefined ? '' : ` (exit ${r.status})`;
+  const err = String(r.stderr || '').trim();
+  if (!err) return oneLine(`exit ${r.status}`);
+  const starts = [0];
+  for (let i = err.indexOf('\n{'); i >= 0; i = err.indexOf('\n{', i + 1)) starts.push(i + 1);
+  for (const s of starts) {
+    let o = null;
+    try { o = JSON.parse(err.slice(s)); } catch { continue; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
+    const msg = [o.error && o.error.message, o.message, o.error].find((m) => typeof m === 'string' && m.trim());
+    if (msg) return oneLine(msg.replace(/\s+/g, ' ').trim().slice(0, 160) + code);
+  }
+  const lines = err.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+  return lines.length ? oneLine(lines[lines.length - 1]) : oneLine(`exit ${r.status}`);
+}
+
 // Throws when `name` is not an engine of the global config; call it before anything is written.
 function check(name) {
   const e = config.globalEngines()[name];
@@ -82,7 +102,7 @@ function run({ cwd, name, input, engineTxt }) {
       input: prompt, cwd, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...plan.options,
     });
     if (r.error || r.status !== 0) {
-      const detail = oneLine((r.error && r.error.message) || r.stderr || `exit ${r.status}`);
+      const detail = failReason(r);
       return { fail: { key: 'wf.review.engineFailed', vars: { name, detail }, reason: detail } };
     }
     const raw = d.result === 'file' ? readResultFile(values.result_file) : r.stdout;
