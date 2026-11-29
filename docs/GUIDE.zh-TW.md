@@ -429,7 +429,7 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
   "engines": {
     "grok": {
       "command": "grok",
-      "args": ["--permission-mode", "plan", "--max-turns", "30", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "args": ["--permission-mode", "plan", "--max-turns", "80", "--output-format", "json", "--prompt-file", "{prompt_file}"],
       "prompt": "file",
       "result": "stdout",
       "result_path": "text"
@@ -452,7 +452,8 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 
 實測結果（Windows）：
 
-- `grok` 1.0.92 在 2026-11-29 真的跑過：提示放檔案與走標準輸入都可以；加上計畫模式（`--permission-mode plan`），要它寫的檔案沒有被寫出；加 `--output-format json` 時答案在 `text` 欄位（一行開場白，接著是 JSON 陣列，Crewgate 會取出陣列）。每次跑 29 到 54 秒。計畫模式下它不一定只回純陣列，所以審查可能退回 Claude 子代理。
+- `grok` 1.0.92 在 2026-11-29 真的跑過：提示放檔案與走標準輸入都可以；加上計畫模式（`--permission-mode plan`），要它寫的檔案沒有被寫出；加 `--output-format json` 時答案在 `text` 欄位（一行開場白，接著是 JSON 陣列，Crewgate 會取出陣列）。簡短的測試每次跑 29 到 54 秒。計畫模式下它不一定只回純陣列，所以審查可能退回 Claude 子代理。
+- 2026-11-29 也實測過一次 120 行變更的真實審查：用了 45 個回合、約 11 分鐘，因為 grok 在計畫模式下仍會用唯讀工具讀檔、搜尋檔案。`--max-turns 30` 不夠，會以「max turns reached」結束，所以範本用 80。Crewgate 對引擎本身的上限是 15 分鐘，所以更大的變更可能退回 Claude 審查者。旁邊的測試中，在提示加一行叫 grok 不要讀檔，或加 `--reasoning-effort low`，它一個回合就答完，約 2 到 7 分鐘；使用者可以把這個選項加進自己的條目。
 - `gemini` 0.65.0**沒有驗證過**。兩次測試都以 exit 41 結束，因為沒有設 `GEMINI_API_KEY`，所以輸出格式、計畫模式是否擋寫入、執行時間都不知道。`crew init --add-engine gemini` 寫入的項目只是推測，`crew init` 也會這樣說明。你自己跑過之前，請不要當它可用。
 - `codex` 當審查員是預設項目，Crewgate 標記為已驗證。
 

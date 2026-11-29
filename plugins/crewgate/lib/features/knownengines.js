@@ -29,7 +29,7 @@ const KNOWN = {
   grok: {
     command: 'grok',
     login: null,
-    review: { command: 'grok', args: ['--permission-mode', 'plan', '--max-turns', '30', '--output-format', 'json', '--prompt-file', '{prompt_file}'], prompt: 'file', result: 'stdout', result_path: 'text' },
+    review: { command: 'grok', args: ['--permission-mode', 'plan', '--max-turns', '80', '--output-format', 'json', '--prompt-file', '{prompt_file}'], prompt: 'file', result: 'stdout', result_path: 'text' },
     verified: true,
   },
 };

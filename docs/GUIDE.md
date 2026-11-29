@@ -468,7 +468,7 @@ Example, the entry `crew init --add-engine grok` writes:
   "engines": {
     "grok": {
       "command": "grok",
-      "args": ["--permission-mode", "plan", "--max-turns", "30", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "args": ["--permission-mode", "plan", "--max-turns", "80", "--output-format", "json", "--prompt-file", "{prompt_file}"],
       "prompt": "file",
       "result": "stdout",
       "result_path": "text"
@@ -491,7 +491,8 @@ What is and is not supported:
 
 What was measured, on Windows:
 
-- `grok` 1.0.92 was run for real on 2026-11-29: with the prompt in a file and on stdin; in plan mode (`--permission-mode plan`) it did not write a file it was asked to write; with `--output-format json` the answer is in the `text` field (a line of preface, then the JSON array, which Crewgate extracts). Runs took 29 to 54 seconds. In plan mode its reply is not always a bare array, so a review can fall back.
+- `grok` 1.0.92 was run for real on 2026-11-29: with the prompt in a file and on stdin; in plan mode (`--permission-mode plan`) it did not write a file it was asked to write; with `--output-format json` the answer is in the `text` field (a line of preface, then the JSON array, which Crewgate extracts). Short test runs took 29 to 54 seconds. In plan mode its reply is not always a bare array, so a review can fall back.
+- A real review of a 120-line change was also measured on 2026-11-29. It took 45 turns and about 11 minutes, because grok in plan mode still reads and searches files with its read-only tools. With `--max-turns 30` it was not enough and ended with "max turns reached", so the template uses 80. Crewgate's own limit for an engine is 15 minutes, so a larger change may fall back to the Claude reviewer. In a side test, a prompt line telling grok not to read files, or `--reasoning-effort low`, made it answer in one turn in 2 to 7 minutes; you may add that option to your own entry.
 - `gemini` 0.65.0 is **not verified**. Both test runs ended with exit 41 because no `GEMINI_API_KEY` was set, so its output shape, whether plan mode blocks writes, and its run time are unknown. The entry `crew init --add-engine gemini` writes is a best guess, and `crew init` says so. Do not rely on it until you have run it yourself.
 - `codex` as a reviewer is the default entry, and Crewgate marks it verified.
 
