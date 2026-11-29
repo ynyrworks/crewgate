@@ -36,6 +36,7 @@ function fake(dir, name, { version = `${name} 1.2.3\nsecond line`, loginExit = 0
 function envFor(dir) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k];
+  env.CREWGATE_ENGINE_PROBE = 'on'; // these tests are about the probing itself, and only ever see their fake engines
   env[WIN ? 'Path' : 'PATH'] = [dir, path.dirname(process.execPath), ...(WIN ? [] : ['/usr/bin', '/bin'])].join(path.delimiter);
   return env;
 }

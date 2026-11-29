@@ -38,6 +38,13 @@ const DEFAULT_LIMIT_MS = 5000;
 const VERSION_MAX = 120;
 const OUT_CAP = 64 * 1024;
 
+// Test aid, not a user setting (not in the docs or the config schema): CREWGATE_ENGINE_PROBE=off in the environment
+// given to detect() resolves commands on PATH as before but starts no process; version and login are then reported
+// as not checked, with the reason 'probe-off'. The test helper sets it, so the tests never start a real codex/gemini/grok.
+function probeOff(env) {
+  return !!env && env.CREWGATE_ENGINE_PROBE === 'off';
+}
+
 // Limit per call: option, else CREWGATE_ENGINE_PROBE_MS (tests), else 5 seconds.
 function limitMs(opts) {
   const n = Number(opts && opts.timeoutMs != null ? opts.timeoutMs : process.env.CREWGATE_ENGINE_PROBE_MS);
@@ -141,6 +148,7 @@ async function detect({ cwd, env, engines, timeoutMs, noLogin } = {}) {
       const ps = command ? ps1Only(command, e, dir) : null;
       return { ...base, kind: isConf ? 'configured-missing' : 'not-installed', ...(ps ? { reason: 'powershell-only', file: ps } : {}) };
     }
+    if (probeOff(e)) return { ...base, kind: isConf ? 'configured' : 'unconfigured', versionReason: 'probe-off', reason: 'probe-off' };
     return { ...base, kind: isConf ? 'configured' : 'unconfigured', ...(await probe(name, command, template, file, e, dir, ms, !!noLogin)) };
   }));
 }

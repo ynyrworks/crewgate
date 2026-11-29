@@ -39,6 +39,7 @@ function gitDir() {
 function envFor(dir) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k];
+  env.CREWGATE_ENGINE_PROBE = 'on'; // these tests are about the probing itself, and only ever see their fake engines
   env[WIN ? 'Path' : 'PATH'] = [dir, path.dirname(process.execPath), gitDir(), ...(WIN ? [] : ['/usr/bin', '/bin'])].filter(Boolean).join(path.delimiter);
   env.CREWGATE_ENGINE_PROBE_MS = '60000';
   return env;

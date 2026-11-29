@@ -211,6 +211,7 @@
   "wf.doctor.engineReason.timed-out": "timed out",
   "wf.doctor.engineReason.start-failed": "could not be started",
   "wf.doctor.engineReason.no-output": "no output",
+  "wf.doctor.engineReason.probe-off": "probing is switched off",
   "wf.doctor.nodeOld": "{v} is too old, Node.js 18 or newer is required",
   "wf.doctor.noProject": "not inside a project (run `crew init`)",
   "wf.doctor.noConfig": "no config file yet ({file}); defaults apply",

@@ -22,6 +22,8 @@ function setupHome() {
   const home = tmpDir('crew-home-');
   process.env.CREWGATE_HOME = home;
   process.env.CREWGATE_LOCK_WAIT_MS = '3000';
+  // tests never start the real codex/gemini/grok found on PATH: engine probing is off (tests of the probing turn it on again)
+  process.env.CREWGATE_ENGINE_PROBE = 'off';
   // tests may run inside a Claude Code session: its id must not leak into CLI events written by the tests
   delete process.env.CLAUDE_CODE_SESSION_ID;
   delete process.env.CLAUDE_SESSION_ID;
