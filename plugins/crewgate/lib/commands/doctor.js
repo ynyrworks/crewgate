@@ -17,6 +17,8 @@ const account = require('../core/account');
 const boardCmd = require('./board');
 const initFeature = require('../features/init');
 const knownEngines = require('../features/knownengines');
+const worktrees = require('../features/worktrees');
+const tasks = require('../core/tasks');
 
 // GET http://127.0.0.1:<port>/api/health -> { state: 'running'|'down'|'other', detail }
 function probeBoard(port, timeoutMs = 1500) {
@@ -119,6 +121,28 @@ async function run(argv, ctx) {
     }
     const dups = store.workDuplicates(proj.id);
     if (dups.length) add('work', 'warn', ctx.t('wf.doctor.workDuplicates', { items: dups.map((x) => `${x.stream} / ${x.title} (${x.count})`).join('; ') }));
+    // Task worktrees: read-only. Nothing is removed here; `crew task clean --apply` does that.
+    {
+      const sv = worktrees.survey(proj, tasks.list(proj.id), ctx.cwd, cfg);
+      const wt = (status, detail, worktree) => checks.push({ name: 'worktrees', status, detail, worktree });
+      for (const r of sv.rows) {
+        const verdict = r.removable ? ctx.t('wf.task.cleanCan') : ctx.t(`wf.task.wtWhy.${r.reason}`, { path: r.path, msg: '' });
+        wt(r.removable ? 'warn' : 'ok', ctx.t('wf.doctor.wtLine', { id: r.task, state: r.state, path: r.path, verdict }),
+          { task: r.task, state: r.state, path: r.path, verdict: r.removable ? 'removable' : 'kept', ...(r.reason ? { reason: r.reason } : {}) });
+      }
+      const n = sv.rows.filter((r) => r.removable).length;
+      if (n) {
+        const command = 'crew task clean --apply';
+        wt('warn', ctx.t('wf.doctor.wtRemovable', { n, command }), { verdict: 'summary', removable: n, command, removed: false });
+      }
+      for (const a of sv.accepted) {
+        const command = `crew task merge ${a.task} --note ${a.commit}`;
+        wt('warn', ctx.t('wf.doctor.wtAccepted', { id: a.task, branch: a.branch || '-', command }), { task: a.task, state: 'accepted', verdict: 'merged-not-recorded', branch: a.branch, command });
+      }
+      for (const u of sv.unrecognised) {
+        wt('ok', ctx.t('wf.doctor.wtUnknown', { path: u.path, branch: u.branch || '-' }), { verdict: 'not-recognised', path: u.path, branch: u.branch });
+      }
+    }
   }
 
   const hookErrors = hooklog.counts();

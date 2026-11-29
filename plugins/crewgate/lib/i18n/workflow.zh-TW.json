@@ -351,5 +351,12 @@
   "wf.init.engineProposed": "建議：",
   "wf.init.engineKept": "已保留現有項目；未寫入任何內容。要修改請手動編輯該檔。",
   "wf.init.engineAdded": "已將 engines.{name} 寫入 {file}：",
-  "wf.init.engineUse": "使用方式：`crew review run <task> --engine {name}`，或在 .claude/crew.json 把 roles.reviewer.engine 設為 \"{name}\"。"
+  "wf.init.engineUse": "使用方式：`crew review run <task> --engine {name}`，或在 .claude/crew.json 把 roles.reviewer.engine 設為 \"{name}\"。",
+  "wf.doctor.name.worktrees": "任務工作樹",
+  "wf.doctor.wtLine": "{id}  {state}  {path}  {verdict}",
+  "wf.doctor.wtRemovable": "{n} 個可以移除。尚未移除任何東西；執行 `{command}` 來移除。",
+  "wf.doctor.wtAccepted": "任務 {id} 仍是 accepted，但它的分支 {branch} 已合併進目前分支。記錄合併後才能清理它的 worktree：`{command}`",
+  "wf.doctor.wtUnknown": "未識別：{path}（{branch}）；此專案沒有任務建立它，doctor 不判斷它。",
+  "wf.task.wtWhy.in-progress": "任務仍在進行中。",
+  "wf.task.wtWhy.not-checked": "未檢查：已達時間限制。"
 }
