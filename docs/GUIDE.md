@@ -197,6 +197,14 @@ This installs everything crewgate needs. The Office page is separate and you can
 
 After a merge, run `crew task merge` from the main checkout. When git confirms the branch is merged and the task's worktree has no changes, it removes the worktree (never the branch); otherwise it keeps it and says why. `worktree.remove_on_merge: false` keeps every worktree. `crew task clean` lists the worktrees of merged and cancelled tasks, and `--apply` removes those that can go. A squash or rebase merge is not recognised as merged, so those worktrees are only listed. Session start names finished tasks that still have a worktree, and accepted tasks whose branch is already merged. Lessons are always kept in the main checkout's `.crew/LESSONS.md`.
 
+**Checking leftovers (read-only).** `crew doctor` ends its project checks with one "Task worktrees" line per task worktree on disk, and `crew status --all` gives one line per registered project. Neither removes anything, and neither runs at session start.
+
+- A worktree line says either that it can be removed (a warning; `crew doctor` adds "Nothing was removed; run `crew task clean --apply`"), or that it is kept with the reason (the task is still in progress; it has changes; the branch is not confirmed merged; git does not list it as a worktree; not checked because the time limit ran out).
+- "Accepted but already merged": the task is still `accepted`, but git shows its branch merged into the current branch. The line gives the command that records it, `crew task merge <id> --note <commit>`; recording the merge is what lets its worktree be cleaned.
+- "Not recognised": git lists a worktree that no task of this project created. Doctor does not judge it.
+- Only `crew task clean --apply` removes worktrees, and only after the user agrees.
+- `crew status [--all] [--timeout SECONDS] [--json]` prints per project: tasks per state, plans in progress (draft or final), and task worktrees left on disk, then a total with the elapsed time. It stops after 5 seconds (change it with `--timeout`, or `CREWGATE_STATUS_TIMEOUT`). "unreadable" means the project folder is missing, is not a git repository, or could not be read, with the reason. "not checked" means the time limit ran out before that project was looked at. Without `--all` it shows only the current project.
+
 ## Configuration
 
 Project settings live in `.claude/crew.json` (all keys optional); global settings (board port, usage prices,
