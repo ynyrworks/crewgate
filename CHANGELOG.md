@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.28.0 — 2026-11-30
+
+Other AI engines (gemini, grok) can be added as reviewer or refuter with less setup, `crew doctor` lists task worktrees, and `crew status --all` shows every registered project in one list.
+
+### Added
+
+- Other AI engines:
+  - `crew doctor` lists the known engines (`codex`, `gemini`, `grok`) with the command, the file it resolved to, the version and the login state. The login state is checked only by `crew doctor`, only `codex` has a login command, and each check ends after 5 seconds.
+  - `crew init` shows an entry for each known engine it finds on `PATH` that is not yet in the global config, and writes nothing. `crew init --add-engine <name>` writes the entry under `engines` in the global config. It writes nothing when the command is not on `PATH`, and it keeps an existing entry that differs (it prints both).
+  - An engine is one entry of data in the global config: `engines.<name>` with `command`, `args` (placeholders `{cwd}`, `{prompt_file}`, `{result_file}`), `prompt` (`stdin` or `file`), `result` (`stdout` or `file`) and `result_path`. Reviewer templates for `gemini` and `grok` are built in.
+  - `engines.<name>.worker` describes how `crew task run --engine <name>` starts an engine as a worker (`args`, `model_args`, `prompt`, `result`).
+  - `crew init --engine codex` ends with a list of the three manual steps only a person can do (trust the hooks in `/hooks`, approve the `crew` commands or widen the sandbox, trust the hooks again after a plugin update changes a command). `crew doctor` has a Codex hooks line in a project with a `.codex` folder.
+- Cross-project:
+  - `crew doctor` lists each task worktree: removable, or kept with the reason, `accepted` but the branch already merged (with the `crew task merge <id> --note <commit>` that records it), or not recognised. It removes nothing.
+  - `crew status [--all] [--timeout SECONDS] [--json]`: read-only, one line per project (tasks per state, plans in progress, task worktrees left on disk); `--all` covers every registered project and adds a total. Limit 5 seconds (`--timeout`, `CREWGATE_STATUS_TIMEOUT`); "unreadable" and "not checked" are named. It does not run at session start.
+- Tests and CI (test changes only, no change to what a user runs):
+  - The `Repeat` workflow runs the whole suite many times on Windows (starts on a push to `repeat/**` or by hand).
+  - `scripts/run-tests.js` limits the files it runs at once on a Node without `--test-concurrency` (older than 20.10) and prints `test runner: N files at once (...)`.
+  - Port handling, time limits and git fixture diagnostics of some tests changed to fit slow machines (`docs/research/ci-flaky-tests-report.md`). The tests no longer start the real engines.
+
+### Changed
+
+- The arguments `crew task run --engine codex` passes to Codex now come from the engine definition (`engines.codex.worker`). The built-in default equals what was run before.
+- When an engine fails, the message says why: the message the engine printed (a JSON error on stderr, or its last stderr line), else the exit code, also when the engine closed its input early.
+- The grok reviewer template asks for low reasoning effort (`--reasoning-effort low`) and a turn limit of 80.
+
+### Upgrade
+
+- No step is needed. No generated file (agent copies, `.claude/crew.json`, `.crew/` files, Codex agent files) and no default project setting changed since 0.27.0, so `crew init --force` is not required.
+- The update writes nothing to the global config. An engine entry is written only by `crew init --add-engine <name>` or by hand.
+
+### Not verified / known limits
+
+- The `gemini` template was not run to a finished review on the development machine: the CLI (0.65.0) stopped with exit 41 asking for `GEMINI_API_KEY`. Its output shape and read-only mode are unknown; the entry is a best guess.
+- `grok` was run as reviewer only, on Windows only, with one CLI version (1.0.92). With low reasoning effort one real review finished (a 3-line change, 42 seconds, zero findings); larger changes are not measured. Without it, real reviews did not finish three times out of three.
+- The grok reviewer may read much of the repository before answering: plan mode still allows read-only search and file reads (one direct run used 45 turns and 49 file reads for a 120-line change).
+- New engines work as reviewer and refuter only. Only `codex` has a worker definition.
+- The CI test changes are not proven on CI: the unchanged code did not fail in 40 Windows jobs, so a green run does not show that anything was fixed. One failure (a `git add` in a fixture exiting 1 without an error) appeared once on changed code and its cause is unknown.
+- `crew doctor` cannot tell whether a recorded hook came from Codex or Claude; its Codex hooks line says "cannot tell".
+- `crew status --all` was run on one machine.
+
 ## 0.27.0 — 2026-11-27
 
 Task worktrees are cleaned up after a merge, lessons are kept in the main checkout, and two worker rules were tightened after a pressure test of the prompts.
