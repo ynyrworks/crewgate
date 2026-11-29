@@ -65,7 +65,17 @@ const GLOBAL_DEFAULTS = Object.freeze({
   board: { show_text: false, session_idle_minutes: 30, session_done_hours: 6, detect_closed_transcripts: false, autostart: false },
   updates: { check: true },
   engines: {
-    codex: { command: 'codex', args: ['exec', '-s', 'read-only', '--skip-git-repo-check', '-'] },
+    codex: {
+      command: 'codex',
+      args: ['exec', '-s', 'read-only', '--skip-git-repo-check', '-'],
+      worker: {
+        args: ['exec', '-C', '{cwd}', '--sandbox', 'workspace-write', '--skip-git-repo-check', '--output-schema', '{schema_file}', '-o', '{result_file}',
+          '{model_args}', 'Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for.'],
+        model_args: ['-m', '{model}'],
+        prompt: 'file',
+        result: 'file',
+      },
+    },
   },
 });
 
@@ -175,6 +185,11 @@ const GLOBAL_SCHEMA = [
   f('engines.*', 'object', d('One engine.', '單一引擎。')),
   f('engines.*.command', 'string', d('Executable to run (resolved through PATH; on Windows .cmd and .bat files work too).', '要執行的程式（依 PATH 尋找；Windows 也支援 .cmd 與 .bat）。')),
   f('engines.*.args', 'array', d('Arguments; the prompt is passed on stdin.', '參數；提示內容由標準輸入傳入。'), { itemType: 'string' }),
+  f('engines.*.worker', 'object', d('How `crew task run --engine <name>` starts this engine as a worker. Without it the engine cannot run tasks (only codex has one by default).', '`crew task run --engine <name>` 如何把此引擎當作 worker 啟動。沒有這個欄位的引擎不能執行任務（預設只有 codex 有）。')),
+  f('engines.*.worker.args', 'array', d('Arguments handed to the process. Placeholders, also inside an element: {cwd} (the task worktree), {prompt_file}, {schema_file}, {result_file}. The element {model_args} stands for model_args (nothing when no --model is given). An unknown placeholder is an error.', '交給程序的參數。佔位符（也可寫在元素中間）：{cwd}（任務 worktree）、{prompt_file}、{schema_file}、{result_file}。元素 {model_args} 代表 model_args（沒給 --model 時什麼都不放）。未知的佔位符會報錯。'), { itemType: 'string' }),
+  f('engines.*.worker.model_args', 'array', d('Arguments inserted at {model_args} only when --model is given; {model} is the model name (the other placeholders work too). Without a {model_args} element they are appended at the end.', '只有給了 --model 才會放在 {model_args} 位置的參數；{model} 是模型名稱（其他佔位符也可用）。args 沒有 {model_args} 元素時接在最後。'), { itemType: 'string' }),
+  f('engines.*.worker.prompt', 'string', d('How the engine receives the prompt. task run currently supports only "file" (the path goes into {prompt_file}).', '引擎如何收到提示。task run 目前只支援 "file"（路徑放進 {prompt_file}）。'), { enum: ['stdin', 'file'] }),
+  f('engines.*.worker.result', 'string', d('Where the engine leaves its final message. task run currently supports only "file" (the path in {result_file}; standard output is the fallback).', '引擎把最終訊息放在哪裡。task run 目前只支援 "file"（路徑為 {result_file}；找不到時退而讀標準輸出）。'), { enum: ['stdout', 'file'] }),
   f('board', 'object', d('Board display options.', '看板顯示選項。')),
   f('board.show_text', 'boolean', d('Show short redacted snippets (last prompt, last reply, session title) and the target of the current tool call (file, command, pattern) in the Sessions list.', '在工作階段清單顯示簡短的已遮罩片段（最後提示、最後回覆、工作階段標題）與目前工具呼叫的目標（檔案、指令、模式）。')),
   f('board.session_idle_minutes', 'integer', d('Minutes without activity after which a Sessions entry shows as idle.', '工作階段超過這段分鐘數沒有動靜就顯示為閒置。'), { min: 1, max: 1440 }),
