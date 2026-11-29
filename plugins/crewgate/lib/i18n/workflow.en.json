@@ -195,7 +195,6 @@
   "wf.doctor.name.engine": "Engine",
   "wf.doctor.engineOk": "{name}: {command} ({file}); version: {version}; login: {login}",
   "wf.doctor.engineMissing": "{name}: \"{command}\" not found on PATH",
-  "wf.doctor.engineMissing": "{name}: \"{command}\" not found on PATH",
   "wf.doctor.engineWrapperOnly": "{name}: \"{command}\" not found: only a PowerShell wrapper exists ({file}); it is not started through PowerShell",
   "wf.doctor.engineNotInstalled": "{name}: not installed",
   "wf.doctor.engineAddHint": "Found but not configured: add it with `crew init --add-engine {name}`.",

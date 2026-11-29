@@ -195,7 +195,6 @@
   "wf.doctor.name.engine": "引擎",
   "wf.doctor.engineOk": "{name}：{command}（{file}）；版本：{version}；登入：{login}",
   "wf.doctor.engineMissing": "{name}：PATH 找不到 \"{command}\"",
-  "wf.doctor.engineMissing": "{name}：PATH 找不到 \"{command}\"",
   "wf.doctor.engineWrapperOnly": "{name}：找不到 \"{command}\"：只有 PowerShell 包裝檔（{file}），不會透過 PowerShell 啟動",
   "wf.doctor.engineNotInstalled": "{name}：未安裝",
   "wf.doctor.engineAddHint": "已找到但尚未設定：可用 `crew init --add-engine {name}` 加入。",

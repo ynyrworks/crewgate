@@ -127,8 +127,7 @@ async function run(argv, ctx) {
     : x.login === 'not-logged-in' ? ctx.t('wf.doctor.engineLoginNo')
       : ctx.t('wf.doctor.engineLoginUnchecked', { reason: ctx.t(`wf.doctor.engineReason.${x.reason}`) }));
   for (const x of found) {
-    const v = x.version || ctx.t('wf.doctor.engineVersionNone', { reason: ctx.t(`wf.doctor.engineReason.${x.versionReason}`) });
-    const vars = { name: x.name, command: x.command, file: x.file, version: v, login: loginText(x) };
+    const vars = { name: x.name, command: x.command, file: x.file };
     let status = 'ok';
     let detail;
     if (x.kind === 'not-installed' && x.reason !== 'powershell-only') detail = ctx.t('wf.doctor.engineNotInstalled', vars);
@@ -136,7 +135,11 @@ async function run(argv, ctx) {
       status = x.kind === 'configured-missing' ? 'warn' : 'ok';
       detail = ctx.t('wf.doctor.engineWrapperOnly', vars);
     } else if (x.kind === 'configured-missing') { status = 'warn'; detail = ctx.t('wf.doctor.engineMissing', vars); }
-    else detail = ctx.t('wf.doctor.engineOk', vars) + (x.kind === 'unconfigured' ? `. ${ctx.t('wf.doctor.engineAddHint', vars)}` : '');
+    else {
+      vars.version = x.version || ctx.t('wf.doctor.engineVersionNone', { reason: ctx.t(`wf.doctor.engineReason.${x.versionReason}`) });
+      vars.login = loginText(x);
+      detail = ctx.t('wf.doctor.engineOk', vars) + (x.kind === 'unconfigured' ? `. ${ctx.t('wf.doctor.engineAddHint', vars)}` : '');
+    }
     checks.push({ name: 'engine', status, detail, engine: { name: x.name, kind: x.kind, command: x.command, file: x.file, version: x.version, login: x.login, reason: x.reason } });
   }
 
