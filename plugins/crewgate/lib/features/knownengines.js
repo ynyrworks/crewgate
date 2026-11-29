@@ -1,18 +1,37 @@
 'use strict';
 
 // Known AI engines and their detection (used by `crew doctor`; step n3 reuses detect()).
-// A template is one object per engine so more fields can be added later (reviewer args, prompt, result).
+// A template is one object per engine.
 //   command  executable looked up on PATH
 //   login    arguments of the login-state command (exit 0 = logged in), or null when none is known
+//   review   the engine definition (same fields as engines.<name> in the global config) that works as reviewer and refuter
+//   verified true when `review` was run on a real machine; `note` says why not otherwise
+// Templates are never merged into the global config: they are for detection and proposals only.
 // Nothing here prints or writes any config.
 const { spawn, spawnSync } = require('child_process');
 const execx = require('../core/exec');
 const redact = require('../core/redact');
 
 const KNOWN = {
-  codex: { command: 'codex', login: ['login', 'status'] },
-  gemini: { command: 'gemini', login: null },
-  grok: { command: 'grok', login: null },
+  codex: {
+    command: 'codex',
+    login: ['login', 'status'],
+    review: { command: 'codex', args: ['exec', '-s', 'read-only', '--skip-git-repo-check', '-'] },
+    verified: true,
+  },
+  gemini: {
+    command: 'gemini',
+    login: null,
+    review: { command: 'gemini', args: ['--approval-mode', 'plan', '--skip-trust', '-o', 'json', '-p', 'Follow the instructions given on stdin.'], prompt: 'stdin', result: 'stdout', result_path: 'response' },
+    verified: false,
+    note: 'not verified: both test runs ended with exit 41 (no GEMINI_API_KEY), so the output shape and read-only mode are unknown',
+  },
+  grok: {
+    command: 'grok',
+    login: null,
+    review: { command: 'grok', args: ['--permission-mode', 'plan', '--max-turns', '30', '--output-format', 'json', '--prompt-file', '{prompt_file}'], prompt: 'file', result: 'stdout', result_path: 'text' },
+    verified: true,
+  },
 };
 
 const DEFAULT_LIMIT_MS = 5000;

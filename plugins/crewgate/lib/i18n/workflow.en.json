@@ -110,6 +110,7 @@
   "wf.worker.unknownPlaceholder": "Engine \"{name}\": {field} uses the unknown placeholder {placeholder}; known: {known}",
   "wf.worker.notFile": "Engine \"{name}\": task run supports only prompt \"file\" and result \"file\" for now (global config, engines.{name}.worker)",
   "wf.review.badEngineArg": "An engine argument contains a character that cannot be passed safely to a Windows .cmd/.bat file: {arg}",
+  "wf.engine.invalid": "Engine \"{name}\": {field} is missing, has the wrong value, or does not match args (global config, engines.{name}); see docs/CONFIG.md",
   "wf.review.engineFailed": "Engine {name} failed: {detail}",
   "wf.review.noJson": "Engine {name} printed no JSON array; its output was saved to {file}",
   "wf.review.dispatch": "Dispatch the reviewer with the Agent tool: subagent_type \"{agent}\", model \"{model}\" (round {round}).",
