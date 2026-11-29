@@ -20,6 +20,7 @@ const { clean } = require('../core/redact');
 const common = require('./common');
 const plans = require('../core/plans');
 const init = require('./init');
+const enginedef = require('./enginedef');
 
 const DEFAULT_TIMEOUT_S = 1800;
 const MAX_LOG = 200 * 1024;
@@ -175,6 +176,9 @@ async function runCodex(ctx, proj, cfg, task, a) {
   const name = a.engine;
   const eng = config.globalEngines()[name];
   if (!eng || !eng.command) throw new CrewError('wf.review.noEngine', { name });
+  const worker = enginedef.readWorker(name, eng);
+  if (!worker) throw new CrewError('wf.worker.none', { name });
+  if (worker.prompt !== 'file' || worker.result !== 'file') throw new CrewError('wf.worker.notFile', { name });
   const file = execx.resolveCommand(eng.command, { cwd: root });
   if (!file) throw new CrewError('wf.review.engineNotFound', { name, command: eng.command });
   if (!['created', 'dispatched'].includes(task.state)) throw new CrewError('wf.task.run.badState', { id: task.id, state: task.state });
@@ -234,10 +238,7 @@ async function runCodex(ctx, proj, cfg, task, a) {
   json.saveRaw(schemaFile, `${JSON.stringify(OUTPUT_SCHEMA, null, 2)}\n`);
   try { fs.rmSync(lastFile, { force: true }); } catch { /* ignore */ }
 
-  const args = ['exec', '-C', wt.worktree, '--sandbox', 'workspace-write', '--skip-git-repo-check',
-    '--output-schema', schemaFile, '-o', lastFile];
-  if (model) args.push('-m', model);
-  args.push(`Read the file ${promptFile} and follow it exactly. Your final message must be the JSON object it asks for.`);
+  const args = enginedef.buildArgs(worker, { cwd: wt.worktree, prompt_file: promptFile, schema_file: schemaFile, result_file: lastFile, model });
   let plan;
   try { plan = execx.spawnPlan(file, args); } catch (e) { return fail('start', e.message); }
 
