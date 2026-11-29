@@ -97,7 +97,7 @@ function ps1Only(command, env, cwd) {
   return execx.resolveCommand(command, { env: { ...env, PATHEXT: '.PS1' }, cwd });
 }
 
-async function probe(name, command, template, file, env, cwd, ms) {
+async function probe(name, command, template, file, env, cwd, ms, noLogin) {
   const res = { version: '', versionReason: '', login: 'not-checked', reason: '' };
   const v = await runLimited(file, ['--version'], { env, cwd, ms });
   if (v.timedOut) res.versionReason = 'timed-out';
@@ -107,6 +107,7 @@ async function probe(name, command, template, file, env, cwd, ms) {
     if (line) res.version = redact.clean(line, VERSION_MAX);
     else res.versionReason = 'no-output';
   }
+  if (noLogin) return res; // the login command touches an account: only `crew doctor` runs it
   if (!template || !template.login) {
     res.reason = 'no-login-command';
     return res;
@@ -121,8 +122,9 @@ async function probe(name, command, template, file, env, cwd, ms) {
 // engines: the global config's engines object ({ name: { command, args } }).
 // -> [{ name, kind, command, file, version, versionReason, login, reason }]
 //   kind: 'configured' | 'configured-missing' | 'unconfigured' | 'not-installed'
+//   noLogin: true skips the login command (login stays 'not-checked', reason '')
 //   login: 'logged-in' | 'not-logged-in' | 'not-checked' (reason says why); reason on a missing engine: 'powershell-only' or ''
-async function detect({ cwd, env, engines, timeoutMs } = {}) {
+async function detect({ cwd, env, engines, timeoutMs, noLogin } = {}) {
   const e = env || process.env;
   const dir = cwd || process.cwd();
   const ms = limitMs({ timeoutMs });
@@ -139,8 +141,20 @@ async function detect({ cwd, env, engines, timeoutMs } = {}) {
       const ps = command ? ps1Only(command, e, dir) : null;
       return { ...base, kind: isConf ? 'configured-missing' : 'not-installed', ...(ps ? { reason: 'powershell-only', file: ps } : {}) };
     }
-    return { ...base, kind: isConf ? 'configured' : 'unconfigured', ...(await probe(name, command, template, file, e, dir, ms)) };
+    return { ...base, kind: isConf ? 'configured' : 'unconfigured', ...(await probe(name, command, template, file, e, dir, ms, !!noLogin)) };
   }));
 }
 
-module.exports = { KNOWN, detect, runLimited, DEFAULT_LIMIT_MS };
+// The engines.<name> entry to propose for a known engine: its `review` definition, with prompt/result/result_path
+// only where they differ from the defaults (stdin, stdout, none). -> object, or null for an unknown name.
+function proposalFor(name) {
+  if (!Object.prototype.hasOwnProperty.call(KNOWN, name)) return null;
+  const r = KNOWN[name].review;
+  const entry = { command: r.command, args: [...(r.args || [])] };
+  if (r.prompt && r.prompt !== 'stdin') entry.prompt = r.prompt;
+  if (r.result && r.result !== 'stdout') entry.result = r.result;
+  if (r.result_path) entry.result_path = r.result_path;
+  return entry;
+}
+
+module.exports = { KNOWN, detect, proposalFor, runLimited, DEFAULT_LIMIT_MS };
