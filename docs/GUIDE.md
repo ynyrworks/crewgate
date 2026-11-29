@@ -468,7 +468,7 @@ Example, the entry `crew init --add-engine grok` writes:
   "engines": {
     "grok": {
       "command": "grok",
-      "args": ["--permission-mode", "plan", "--max-turns", "80", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "args": ["--permission-mode", "plan", "--max-turns", "80", "--reasoning-effort", "low", "--output-format", "json", "--prompt-file", "{prompt_file}"],
       "prompt": "file",
       "result": "stdout",
       "result_path": "text"

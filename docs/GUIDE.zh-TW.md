@@ -429,7 +429,7 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
   "engines": {
     "grok": {
       "command": "grok",
-      "args": ["--permission-mode", "plan", "--max-turns", "80", "--output-format", "json", "--prompt-file", "{prompt_file}"],
+      "args": ["--permission-mode", "plan", "--max-turns", "80", "--reasoning-effort", "low", "--output-format", "json", "--prompt-file", "{prompt_file}"],
       "prompt": "file",
       "result": "stdout",
       "result_path": "text"
