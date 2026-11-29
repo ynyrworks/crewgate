@@ -57,3 +57,41 @@ test('stderr ending in a lone brace gives the last text line', () => {
 test('empty stderr gives the exit code', () => {
   assert.equal(failWith('', 7), 'exit 7');
 });
+
+const KEY_MSG = 'When using Gemini API, you must specify the GEMINI_API_KEY environment variable.';
+const KEY_JSON = JSON.stringify({ session_id: 'abc', error: { type: 'Error', message: KEY_MSG, code: 41 } }, null, 2) + '\n';
+
+test('failReason: a process error after a stderr reason keeps the engine message first', () => {
+  const r = { error: new Error('spawnSync cmd.exe EOF'), status: 41, stderr: KEY_JSON };
+  assert.equal(engine.failReason(r), `${KEY_MSG} (exit 41; EOF)`);
+  assert.equal(engine.failReason({ error: new Error('spawnSync cmd.exe EOF'), status: null, stderr: 'Error: not logged in\n' }), 'Error: not logged in (spawn error: EOF)');
+});
+
+test('failReason: a long engine message is cut before the suffix, never the suffix', () => {
+  const long = 'x'.repeat(500);
+  const reason = engine.failReason({ error: new Error('spawnSync cmd.exe EOF'), status: 41, stderr: `Error: ${long}\n` });
+  assert.ok(reason.length <= 200, `one line under the cap, got ${reason.length}`);
+  assert.ok(reason.endsWith(' (exit 41; EOF)'), reason);
+});
+
+test('failReason: a timeout with empty stderr keeps the timeout message', () => {
+  const e = new Error('spawnSync node ETIMEDOUT');
+  e.code = 'ETIMEDOUT';
+  assert.equal(engine.failReason({ error: e, status: null, stderr: '' }), 'spawnSync node ETIMEDOUT');
+});
+
+test('engine.run: an engine that exits at once without reading stdin still reports its own message', () => {
+  const scratch = h.tmpDir();
+  const script = u.writeFile(scratch, 'quit-engine.js', [
+    "const fs = require('fs');",
+    "process.stderr.write(fs.readFileSync(process.argv[2], 'utf8'));",
+    "process.exit(41);",
+  ].join('\n'));
+  const errFile = u.writeFile(scratch, 'err.txt', KEY_JSON);
+  fs.mkdirSync(path.dirname(paths.configFile()), { recursive: true });
+  fs.writeFileSync(paths.configFile(), JSON.stringify({ version: 1, engines: { fake: { command: process.execPath, args: [script, errFile] } } }));
+  const r = engine.run({ cwd: scratch, name: 'fake', input: 'p'.repeat(32 * 1024 * 1024) });
+  assert.ok(r.fail, 'the engine failed');
+  assert.ok(r.fail.reason.includes('GEMINI_API_KEY'), r.fail.reason);
+  assert.ok(r.fail.reason.includes('41'), r.fail.reason);
+});

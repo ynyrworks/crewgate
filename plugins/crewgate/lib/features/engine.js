@@ -28,21 +28,34 @@ function oneLine(text) {
 // The reason of a failed engine run: the message of a JSON error on stderr, else the last stderr line that has a letter
 // or digit (a lone brace is no reason), else the exit code.
 function failReason(r) {
-  if (r.error && r.error.message) return oneLine(r.error.message);
-  const code = r.status === null || r.status === undefined ? '' : ` (exit ${r.status})`;
   const err = String(r.stderr || '').trim();
-  if (!err) return oneLine(`exit ${r.status}`);
-  const starts = [0];
-  for (let i = err.indexOf('\n{'); i >= 0; i = err.indexOf('\n{', i + 1)) starts.push(i + 1);
-  for (const s of starts) {
-    let o = null;
-    try { o = JSON.parse(err.slice(s)); } catch { continue; }
-    if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
-    const msg = [o.error && o.error.message, o.message, o.error].find((m) => typeof m === 'string' && m.trim());
-    if (msg) return oneLine(msg.replace(/\s+/g, ' ').trim().slice(0, 160) + code);
+  let msg = '';
+  let json = false;
+  if (err) {
+    const starts = [0];
+    for (let i = err.indexOf('\n{'); i >= 0; i = err.indexOf('\n{', i + 1)) starts.push(i + 1);
+    for (const s of starts) {
+      let o = null;
+      try { o = JSON.parse(err.slice(s)); } catch { continue; }
+      if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
+      const m = [o.error && o.error.message, o.message, o.error].find((x) => typeof x === 'string' && x.trim());
+      if (m) { msg = m.replace(/\s+/g, ' ').trim().slice(0, 160); json = true; break; }
+    }
+    if (!msg) {
+      const lines = err.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+      if (lines.length) msg = lines[lines.length - 1].replace(/\s+/g, ' ');
+    }
   }
-  const lines = err.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
-  return lines.length ? oneLine(lines[lines.length - 1]) : oneLine(`exit ${r.status}`);
+  const hasStatus = r.status !== null && r.status !== undefined;
+  if (r.error && r.error.message) {
+    if (!msg) return oneLine(r.error.message);
+    // The engine said why before its stdin closed: its message first, the process error in short form after it.
+    const short = String(r.error.code || String(r.error.message).trim().split(/\s+/).pop()).slice(0, 40);
+    const suffix = hasStatus ? ` (exit ${r.status}; ${short})` : ` (spawn error: ${short})`;
+    return oneLine(clean(msg, 200 - suffix.length).replace(/\s+/g, ' ') + suffix);
+  }
+  if (json) return oneLine(msg + (hasStatus ? ` (exit ${r.status})` : ''));
+  return msg ? oneLine(msg) : oneLine(`exit ${r.status}`);
 }
 
 // Throws when `name` is not an engine of the global config; call it before anything is written.
@@ -127,4 +140,4 @@ function onFail(projectId, cfg, { role, name, fail, round, scope, task }) {
   return { engine: name, reason: fail.reason };
 }
 
-module.exports = { check, run, onFail, fallbackOf };
+module.exports = { check, run, onFail, fallbackOf, failReason };
