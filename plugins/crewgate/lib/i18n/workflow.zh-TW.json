@@ -110,6 +110,7 @@
   "wf.worker.unknownPlaceholder": "引擎 \"{name}\"：{field} 使用了未知的佔位符 {placeholder}；可用：{known}",
   "wf.worker.notFile": "引擎 \"{name}\"：task run 目前只支援 prompt \"file\" 與 result \"file\"（全域設定，engines.{name}.worker）",
   "wf.review.badEngineArg": "引擎參數含有無法安全傳給 Windows .cmd/.bat 的字元：{arg}",
+  "wf.engine.invalid": "引擎 \"{name}\"：{field} 缺少、值不對，或與 args 不相符（全域設定，engines.{name}）；詳見 docs/CONFIG.md",
   "wf.review.engineFailed": "引擎 {name} 執行失敗：{detail}",
   "wf.review.noJson": "引擎 {name} 沒有輸出 JSON 陣列；輸出已存到 {file}",
   "wf.review.dispatch": "請用 Agent 工具派出審查員：subagent_type \"{agent}\"，model \"{model}\"（第 {round} 輪）。",
