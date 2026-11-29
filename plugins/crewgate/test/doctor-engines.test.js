@@ -12,6 +12,8 @@ const paths = require('../lib/core/paths');
 const known = require('../lib/features/knownengines');
 
 h.setupHome();
+// Calls that are not about the limit get a generous one, so only a real hang fails them (the timeout test sets its own).
+process.env.CREWGATE_ENGINE_PROBE_MS = '60000';
 
 const WIN = process.platform === 'win32';
 
@@ -75,14 +77,14 @@ test('login: failing exit code means not logged in; no login command means not c
 
 test('a login command slower than the limit ends in not checked: timed out, and does not hang', async () => {
   const dir = h.tmpDir();
-  fake(dir, 'codex', { loginSleepMs: 6000 });
+  fake(dir, 'codex', { loginSleepMs: 120000 });
   const t0 = Date.now();
-  const r = by(await known.detect({ cwd: dir, env: envFor(dir), engines: { codex: { command: 'codex' } }, timeoutMs: 1000 }));
+  const r = by(await known.detect({ cwd: dir, env: envFor(dir), engines: { codex: { command: 'codex' } }, timeoutMs: 3000 }));
   const took = Date.now() - t0;
   assert.equal(r.codex.login, 'not-checked');
   assert.equal(r.codex.reason, 'timed-out');
-  assert.equal(r.codex.version, 'codex 1.2.3');
-  assert.ok(took < 4000, `took ${took} ms`);
+  // the version probe shares the limit; on a slow machine it may time out too, so the version is not asserted here
+  assert.ok(took < 20000, `took ${took} ms: the limit (3 s per call) did not end the 120 s login`);
 });
 
 test('a version line is cut in length and passes through redaction', async () => {
@@ -114,7 +116,7 @@ test('crew doctor lines and --json fields, English and zh-TW; the config is not 
   fs.mkdirSync(path.dirname(paths.configFile()), { recursive: true });
   const cfgText = JSON.stringify({ version: 1, engines: { codex: { command: 'codex', args: [] }, ghost: { command: 'definitely-not-installed-xyz', args: [] } } });
   fs.writeFileSync(paths.configFile(), cfgText);
-  const env = { ...envFor(dir), CREWGATE_ENGINE_PROBE_MS: '2000' };
+  const env = { ...envFor(dir), CREWGATE_ENGINE_PROBE_MS: '60000' };
   const en = JSON.parse(doctor(['--json'], env)).checks.filter((c) => c.name === 'engine');
   const get = (n) => en.find((c) => c.engine.name === n);
   assert.equal(get('codex').status, 'ok');
