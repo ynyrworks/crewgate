@@ -1,0 +1,9 @@
+{
+  "status.line": "{name}  {path}  任務：{tasks}；進行中的計畫：{plans}；殘留 worktree：{worktrees}",
+  "status.unreadable": "{name}  {path}  unreadable: {reason}",
+  "status.notChecked": "{name}  {path}  not checked: time limit",
+  "status.totals": "合計：{projects} 個專案；任務：{tasks}；進行中的計畫：{plans}；殘留 worktree：{worktrees}（{ms} 毫秒）",
+  "status.noTasks": "無",
+  "status.none": "目前不在已登記的專案內（用 crew status --all 看所有專案）",
+  "status.badTimeout": "--timeout 要填秒數，收到：{value}"
+}
