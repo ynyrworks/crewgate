@@ -187,6 +187,14 @@ claude --plugin-dir crewgate/plugins/crewgate
 
 合併後，請在主工作目錄執行 `crew task merge`。當 git 確認分支已合併、且任務的 worktree 沒有任何變更時，它會移除該 worktree（不會刪分支）；否則保留並說明原因。`worktree.remove_on_merge: false` 則一律保留。`crew task clean` 會列出已合併與已取消任務的 worktree，加 `--apply` 移除可移除的。squash 或 rebase 合併不會被認定為已合併，這類 worktree 只會被列出。工作階段開始時會點出仍留有 worktree 的已結束任務，以及分支已合併的已驗收任務。教訓一律存在主工作目錄的 `.crew/LESSONS.md`。
 
+**檢查殘留（唯讀）。** `crew doctor` 的專案檢查最後，會為磁碟上每個任務 worktree 列一行「任務工作樹」；`crew status --all` 則為每個已登記專案列一行。兩者都不會移除任何東西，也都不會在工作階段開始時執行。
+
+- worktree 那一行會說明：可以移除（警告；`crew doctor` 會加上「尚未移除任何東西；執行 `crew task clean --apply`」），或保留並附原因（任務仍在進行中；有變更；分支未確認已合併；git 沒有把它列為 worktree；時限用完而未檢查）。
+- 「accepted 但已合併」：任務仍是 `accepted`，但 git 顯示它的分支已合併進目前分支。該行會給出記錄合併的指令 `crew task merge <id> --note <commit>`；記錄合併後才能清理它的 worktree。
+- 「未識別」：git 列出了一個此專案沒有任何任務建立的 worktree，doctor 不判斷它。
+- 只有 `crew task clean --apply` 會移除 worktree，而且要在使用者同意之後才執行。
+- `crew status [--all] [--timeout 秒數] [--json]` 每個專案印出：各狀態任務數、進行中的計畫（draft 或 final）、磁碟上殘留的任務 worktree，最後附總計與耗時。預設 5 秒後停止（可用 `--timeout` 或 `CREWGATE_STATUS_TIMEOUT` 調整）。「unreadable」（無法讀取）表示專案資料夾不存在、不是 git 儲存庫或讀取失敗，並附原因；「not checked」（未檢查）表示時限用完時還沒輪到該專案。不加 `--all` 時只顯示目前專案。
+
 ## 設定
 
 專案設定在 `.claude/crew.json`（所有欄位都是選填）；全域設定（看板連接埠、用量單價、預設語言）在
