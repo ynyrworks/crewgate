@@ -97,6 +97,10 @@ function build(h, perState, card, ready, extra = []) {
   if (handoffs.length) inner.push(h.t('brief.handoffs', { count: handoffs.length, ids: handoffs.slice(0, 5).join(', ') + (handoffs.length > 5 ? ', ...' : '') }));
   if (needs) inner.push(h.t('brief.needs', { count: needs }));
   if (ready) inner.push(h.t('brief.lessons', { count: ready }));
+  try {
+    const props = require('../core/prefs').proposals(cfg);
+    if (props.length) inner.push(h.t('brief.rolePrefs', { list: props.map((x) => `${line(x.role, 30)} -> ${line(x.engine, 30)} (${x.count}x)`).join(', ') }));
+  } catch { /* no proposals */ }
   if (h.accountWarn) inner.push(h.t(h.accountWarn === 'unknown' ? 'brief.accountUnknown' : 'brief.accountMismatch'));
   inner.push(h.t('brief.rules', { file: line(cfg.lessons && cfg.lessons.rules_file, 80) || 'CLAUDE.md' }));
 

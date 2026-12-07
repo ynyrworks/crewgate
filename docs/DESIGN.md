@@ -34,6 +34,9 @@ Goals
   rate limit cools until the reset time its message names (default 30 minutes, kept within 1 minute to 7 days;
   `~/.crewgate/engine-cooldown.json`, shared by all projects as the accounts are), and the role's next roster
   engine is asked; a cooling engine is skipped until its time passes. An answer that only mentions a limit is not one.
+- Roster proposals (`lib/core/prefs.js`): an engine override on a review run is noted; three in a row for one role
+  and engine make a proposal. Proposing is all the code does: the roster changes only through `crew roles accept`
+  with a quote from the owner's prompt of this turn (`gates.quoteInTurn`).
 
 Non-goals (first release)
 - No LLM calls from hooks or the board. No network access, with one exception: the board's update check

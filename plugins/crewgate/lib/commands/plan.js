@@ -108,6 +108,7 @@ function reviewRun(argv, ctx) {
   const cfg = ctx.config().config;
   if (sub === 'run') {
     const engine = a.engine || require('../core/roster').engineOf(cfg, 'reviewer');
+    require('./review').noteOverride(ctx, cfg, 'reviewer', a.engine, proj.id);
     if (engine !== 'claude') eng.check(engine);
     const r = pr.start(root, proj.id, cfg, a.slug, { node: a.node, force: !!a.force });
     let fallback = null;

@@ -24,7 +24,7 @@ const PY_LOOP = /\bwhile\s+\(?\s*(True|1)\s*\)?\s*:/;
 const PS_LOOP = /\bwhile\s*\(\s*(\$true|1)\s*\)|\bfor\s*\(\s*;\s*;\s*\)/i;
 const FOR_RE = /(?:^|[;&|\n({]|\b(?:then|do|else)\b)\s*for\s+\w+\s+in\s+([^;\n]*?)\s*;?\s*(?:\n\s*)?do\b([\s\S]*?)\bdone\b/g;
 // Crew commands only the orchestrator runs: dispatch and cancel, acceptance, merges, gates, plan changes, the review steps
-// around a reviewer, lessons, handoffs, releases and setup. Written only in the agent files, such a rule does not hold
+// around a reviewer, lessons, handoffs, releases, setup and the roster. Written only in the agent files, such a rule does not hold
 // (a worker handing work back to its orchestrator, a teammate approving itself), so a crew subagent is denied these here.
 // Its own calls pass: task report, slot run, review submit, plan review submit, lesson add and find, and every read.
 const CREW_ORCH = {
@@ -35,6 +35,7 @@ const CREW_ORCH = {
   handoff: new Set(['create', 'accept', 'cancel']),
   release: new Set(['record']),
   update: new Set(['apply', 'cleanup']),
+  roles: new Set(['accept', 'decline']),
 };
 const PLAN_READ = new Set(['list', 'show', 'drift-stats', 'help']);
 const isCrewCli = (w) => /^crew(\.js|\.cmd)?$/.test(G.base(w || ''));

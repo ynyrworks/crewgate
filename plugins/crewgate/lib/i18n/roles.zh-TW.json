@@ -12,5 +12,13 @@
   "roles.engine.usedBy": "排在 {roles}",
   "roles.engine.unused": "沒有排班（不會被使用）",
   "roles.engine.cooling": "；用量已達上限，{until} 前不使用",
-  "roles.engine.line": "  {name}：{state}；{use}"
+  "roles.engine.line": "  {name}：{state}；{use}",
+  "roles.proposalsTitle": "依你最近的更換產生的提議（你說好之前什麼都不會改）：",
+  "roles.proposal": "  最近 {count} 次你都把 {role} 換成 {engine}（排班表目前是 {current}）。要不要把 {role} 角色預設改成 {engine}？要的話：crew roles accept {role} {engine} --quote \"<你的原話>\"；不要的話：crew roles decline {role} {engine}",
+  "roles.accepted": "{role} 之後預設使用 {engine}（已寫入 {file}）。",
+  "roles.pinnedHere": "注意：這個專案的 .claude/crew.json 仍設定了 {role} 的引擎，所以在這裡仍照那邊的設定；要跟排班表走，請刪掉那裡的 roles.{role}.engine。",
+  "roles.declined": "已放棄這則提議：{role} 維持排班表的引擎；之後要再換 3 次 {engine} 才會再提議。",
+  "roles.err.quote": "改排班表要有主人本人的同意：用 --quote 帶上主人這一回合訊息裡的原話（角色 {role}，引擎 {engine}）。請先問主人。",
+  "roles.err.role": "排班表上沒有角色「{role}」",
+  "roles.err.engine": "「{engine}」不是 claude，也不是全域設定裡定義的引擎"
 }

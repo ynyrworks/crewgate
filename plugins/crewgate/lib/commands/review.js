@@ -16,6 +16,16 @@ const lessons = require('../features/lessons');
 const plans = require('../core/plans');
 const pr = require('../core/plan-review');
 const roster = require('../core/roster');
+const prefs = require('../core/prefs');
+
+// A run with an engine other than the roster's is noted (lib/core/prefs.js); when it makes a proposal, it is printed
+// (stderr, so the output of the step stays as it was) for the orchestrator to put to the owner. Nothing is changed.
+function noteOverride(ctx, cfg, role, engine, projectId) {
+  if (!engine) return;
+  let p = null;
+  try { p = prefs.noteOverride(cfg, { role, engine, project: projectId }); } catch { return; }
+  if (p) ctx.err(ctx.t('roles.proposal', p).trim());
+}
 
 const ROUND = { '--round': { dest: 'round', int: true } };
 const SPECS = {
@@ -203,6 +213,9 @@ function doRun(ctx, a) {
   const c = ctxOf(ctx, a.task);
   for (const w of c.warnings) ctx.err(`warning: ${w.message}`);
   const engine = a.engine || roster.engineOf(c.cfg, 'reviewer');
+  noteOverride(ctx, c.cfg, 'reviewer', a.engine, c.proj.id);
+  // the refuter flag is used here only when the engine reviewer refutes in this command; else `review filter` notes it
+  if (engine !== 'claude') noteOverride(ctx, c.cfg, 'refuter', a.refuterEngine, c.proj.id);
   if (engine !== 'claude') eng.check(engine);
   if (engine !== 'claude' && refuterEngineOf(c, a) !== 'claude') eng.check(refuterEngineOf(c, a));
   if (a.refuterEngine && a.refuterEngine !== 'claude') eng.check(a.refuterEngine);
@@ -346,6 +359,7 @@ function doFilter(ctx, a) {
   const round = currentRound(c, a, 'raw.json');
   const refEngine = refuterEngineOf(c, a);
   if (refEngine !== 'claude') eng.check(refEngine);
+  noteOverride(ctx, c.cfg, 'refuter', a.refuterEngine, c.proj.id);
   const { kept, dropped, lines: L } = filterRound(ctx, c, round);
   if (!kept.length) {
     L.push(ctx.t('wf.review.nothingToRefute', { id: c.task.id }));
@@ -593,6 +607,7 @@ function run(argv, ctx) {
 }
 
 module.exports = {
+  noteOverride,
   name: 'review',
   summary: { en: 'Review pipeline: find, filter, refute, finalize, keep, dismiss', 'zh-TW': '審查流程：找出、過濾、反駁、定案、救回、駁回' },
   usage: {
