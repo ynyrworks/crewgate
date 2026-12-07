@@ -9,6 +9,8 @@ const h = require('./helpers');
 const u = require('./workflow-util');
 
 h.setupHome();
+// a usage-limit failure cools the engine (lib/core/cooldown.js); each test starts with none cooling
+test.beforeEach(() => fs.rmSync(require('../lib/core/cooldown').file(), { force: true }));
 const config = require('../lib/core/config');
 const rv = require('../lib/features/review');
 const project = require('../lib/core/project');

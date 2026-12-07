@@ -11,5 +11,6 @@
   "roles.engine.ok": "已定義，找得到指令",
   "roles.engine.usedBy": "排在 {roles}",
   "roles.engine.unused": "沒有排班（不會被使用）",
+  "roles.engine.cooling": "；用量已達上限，{until} 前不使用",
   "roles.engine.line": "  {name}：{state}；{use}"
 }

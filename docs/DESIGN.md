@@ -30,6 +30,10 @@ Goals
   `engines` list: the first in use, the rest stand by), model, agent and fallback each role uses; a project's
   `roles` overrides single fields. `config.load` builds `cfg.roles` from it, and `roster.engineOf(cfg, role)`
   is the one way to ask which engine a role uses. `crew roles` shows the result and where each value comes from.
+- Engine cooldown (`lib/core/cooldown.js`, `engine.runChain`): an engine whose failed run reads as a usage, quota or
+  rate limit cools until the reset time its message names (default 30 minutes, kept within 1 minute to 7 days;
+  `~/.crewgate/engine-cooldown.json`, shared by all projects as the accounts are), and the role's next roster
+  engine is asked; a cooling engine is skipped until its time passes. An answer that only mentions a limit is not one.
 
 Non-goals (first release)
 - No LLM calls from hooks or the board. No network access, with one exception: the board's update check

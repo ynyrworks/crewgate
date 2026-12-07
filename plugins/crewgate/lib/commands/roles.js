@@ -5,6 +5,7 @@
 const { parse } = require('../core/args');
 const config = require('../core/config');
 const roster = require('../core/roster');
+const cooldown = require('../core/cooldown');
 const exec = require('../core/exec');
 
 const SPECS = { show: { positionals: [], options: {} } };
@@ -17,7 +18,7 @@ function collect(loaded, deps = {}) {
   const names = [...ORDER.filter((r) => cfg.roles[r]), ...Object.keys(cfg.roles).filter((r) => !ORDER.includes(r)).sort()];
   const roles = names.map((role) => {
     const r = cfg.roles[role] || {};
-    return { role, engines: roster.chainOf(cfg, role), engine: roster.engineOf(cfg, role, deps), model: r.model || '', agent: r.agent || '', fallback: r.fallback || '', sources: sources[role] || {} };
+    return { role, engines: roster.chainOf(cfg, role), engine: roster.engineOf(cfg, role, { cooling: deps.cooling || ((n) => cooldown.cooling(n)) }), model: r.model || '', agent: r.agent || '', fallback: r.fallback || '', sources: sources[role] || {} };
   });
   const defined = config.globalEngines();
   const known = deps.known || Object.keys(require('../features/knownengines').KNOWN);
@@ -27,7 +28,8 @@ function collect(loaded, deps = {}) {
     const usedBy = roles.filter((r) => r.engines.includes(name)).map((r) => r.role);
     let found = false;
     try { found = !!(e && e.command && resolve(e.command)); } catch { found = false; }
-    return { name, defined: !!(e && e.command), found, used_by: usedBy };
+    const cool = cooldown.entry(name);
+    return { name, defined: !!(e && e.command), found, used_by: usedBy, ...(cool ? { cooling_until: cool.until } : {}) };
   });
   return { roles, engines };
 }
@@ -49,7 +51,8 @@ function run(argv, ctx) {
   for (const e of data.engines) {
     const state = !e.defined ? ctx.t('roles.engine.undefined') : !e.found ? ctx.t('roles.engine.notFound') : ctx.t('roles.engine.ok');
     const use = e.used_by.length ? ctx.t('roles.engine.usedBy', { roles: e.used_by.join(', ') }) : ctx.t('roles.engine.unused');
-    L.push(ctx.t('roles.engine.line', { name: e.name, state, use }));
+    const cool = e.cooling_until ? ctx.t('roles.engine.cooling', { until: new Date(e.cooling_until).toISOString() }) : '';
+    L.push(ctx.t('roles.engine.line', { name: e.name, state: state + cool, use }));
   }
   ctx.emit(data, L);
   return 0;

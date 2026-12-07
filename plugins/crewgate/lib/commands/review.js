@@ -183,17 +183,20 @@ function splitVerdicts(list, earlier) {
 }
 
 // -> { list } (sanitized and saved) or { fallback: { engine, reason } } when the engine failed and the role falls back to Claude.
-function runEngine(c, name, round, sc) {
+// The role's engines are tried in roster order (eng.runChain): one at its usage limit cools and the next is asked.
+// explicit: the engine the user named with --engine (only it is run).
+function runEngine(c, name, round, sc, explicit) {
   const engineTxt = rv.roundFile(c.dir, round, 'engine.txt');
-  const res = eng.run({ cwd: c.proj.path, name, input: () => externalPrompt(c, round, sc), engineTxt });
-  if (res.fail) {
-    return { fallback: eng.onFail(c.proj.id, c.cfg, { role: 'reviewer', name, fail: res.fail, round, scope: 'task', task: c.task.id }) };
+  const res = eng.runChain({ cfg: c.cfg, role: 'reviewer', projectId: c.proj.id, explicit, cwd: c.proj.path, input: () => externalPrompt(c, round, sc), engineTxt, task: c.task.id, scope: 'task', round });
+  if (res.fail || res.claude) {
+    const fail = res.fail || { key: 'wf.review.engineFailed', vars: { name }, reason: 'roster' };
+    return { fallback: eng.onFail(c.proj.id, c.cfg, { role: 'reviewer', name: res.engine, fail, round, scope: 'task', task: c.task.id }), cooled: res.cooled };
   }
   const { rest, verdicts } = splitVerdicts(res.list, sc ? sc.findings.map((f) => f.id) : []);
   const safe = rv.sanitizeFindings(rest, true);
   json.save(rv.roundFile(c.dir, round, 'raw.json'), safe);
   if (sc) json.save(rv.roundFile(c.dir, round, 'verdicts.json'), verdicts);
-  return { list: safe, verdicts: sc ? verdicts : null };
+  return { list: safe, verdicts: sc ? verdicts : null, engine: res.engine, cooled: res.cooled };
 }
 
 function doRun(ctx, a) {
@@ -210,24 +213,26 @@ function doRun(ctx, a) {
   const rawPath = rv.roundFile(c.dir, round, 'raw.json');
   let fallback = null;
   if (engine !== 'claude') {
-    const res = runEngine(c, engine, round, sc);
+    const res = runEngine(c, engine, round, sc, a.engine);
+    const coolL = eng.cooledLines(ctx.t, res.cooled);
     if (res.list) {
+      const used = res.engine;
       // the engine answered: filter, refute and finalize in the same command
       const vPath = rv.roundFile(c.dir, round, 'verdicts.json');
       const L = [
-        ...(sinceNote ? [sinceNote] : []),
-        ctx.t('wf.review.engineDone', { name: engine, n: res.list.length, path: rawPath }),
-        ...(res.verdicts ? [ctx.t('wf.review.verdictsSaved', { name: engine, n: res.verdicts.length, path: vPath }), ...res.verdicts.map((v) => ctx.t('wf.review.verdictLine', v))] : []),
+        ...(sinceNote ? [sinceNote] : []), ...coolL,
+        ctx.t('wf.review.engineDone', { name: used, n: res.list.length, path: rawPath }),
+        ...(res.verdicts ? [ctx.t('wf.review.verdictsSaved', { name: used, n: res.verdicts.length, path: vPath }), ...res.verdicts.map((v) => ctx.t('wf.review.verdictLine', v))] : []),
       ];
       const fil = filterRound(ctx, c, round);
       L.push(...fil.lines);
       const data = {
-        engine, round, raw_path: rawPath, count: res.list.length, kept: fil.kept, dropped: fil.dropped,
+        engine: used, round, ...(res.cooled.length ? { cooled: res.cooled } : {}), raw_path: rawPath, count: res.list.length, kept: fil.kept, dropped: fil.dropped,
         ...(res.verdicts ? { verdicts: res.verdicts, verdicts_path: vPath } : {}), ...(sinceNote ? { scope_note: 'full_diff' } : {}),
       };
       let refs = [];
       if (fil.kept.length) {
-        const ref = refuteRound(ctx, c, round, fil.kept, refuterEngineOf(c, a));
+        const ref = refuteRound(ctx, c, round, fil.kept, refuterEngineOf(c, a), a.refuterEngine);
         L.push(...ref.lines);
         data.refuter = ref.refuter;
         if (ref.fallback) data.fallback = ref.fallback;
@@ -240,6 +245,7 @@ function doRun(ctx, a) {
       return;
     }
     fallback = res.fallback;
+    if (res.cooled && res.cooled.length) fallback.cooled = res.cooled;
   }
   const role = c.cfg.roles.reviewer || {};
   const prompt = [rv.reviewerInstructions({
@@ -257,7 +263,7 @@ function doRun(ctx, a) {
   if (a.refuterEngine) data.refuter_engine = a.refuterEngine;
   ctx.emit(data, [
     ...(sinceNote ? [sinceNote] : []),
-    ...(fallback ? [ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason })] : []),
+    ...(fallback ? [ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }), ...eng.cooledLines(ctx.t, fallback.cooled)] : []),
     ctx.t('wf.review.dispatch', { agent: data.subagent_type, model: data.model, round }),
     ctx.t('wf.review.rawAt', { path: rawPath }),
     '--- prompt ---', prompt, '--- end ---',
@@ -346,7 +352,7 @@ function doFilter(ctx, a) {
     ctx.emit({ round, kept, dropped }, L);
     return;
   }
-  const ref = refuteRound(ctx, c, round, kept, refEngine);
+  const ref = refuteRound(ctx, c, round, kept, refEngine, a.refuterEngine);
   L.push(...ref.lines);
   if (ref.refs) L.push(ctx.t('wf.review.thenFinalize', { id: c.task.id }));
   ctx.emit({ round, kept, dropped, refuter: ref.refuter, ...(ref.fallback ? { fallback: ref.fallback } : {}) }, L);
@@ -390,22 +396,24 @@ function filterRound(ctx, c, round) {
 // Refute a round's kept findings. An external engine is run here: on success its verdicts are saved
 // -> { refs, refuter, lines }; on failure (fallback claude) or with engine "claude" the Claude refuter
 // prompt is printed -> { refuter, fallback?, lines } with no refs.
-function refuteRound(ctx, c, round, kept, engine) {
+function refuteRound(ctx, c, round, kept, engine, explicit) {
   const L = [];
   const role = c.cfg.roles.refuter || {};
   const keptPath = rv.roundFile(c.dir, round, 'kept.json');
   let fallback = null;
   if (engine !== 'claude') {
-    const res = eng.run({ cwd: c.proj.path, name: engine, input: () => refuterEnginePrompt(c, round, kept), engineTxt: rv.roundFile(c.dir, round, 'engine.txt') });
-    if (!res.fail) {
+    const res = eng.runChain({ cfg: c.cfg, role: 'refuter', projectId: c.proj.id, explicit, cwd: c.proj.path, input: () => refuterEnginePrompt(c, round, kept), engineTxt: rv.roundFile(c.dir, round, 'engine.txt'), task: c.task.id, scope: 'task', round });
+    if (res.list) {
+      L.push(...eng.cooledLines(ctx.t, res.cooled));
+      engine = res.engine;
       const refs = res.list.map(rv.sanitizeRefutation);
       const refPath = rv.roundFile(c.dir, round, 'refutations.json');
       json.save(refPath, refs);
       L.push(ctx.t('wf.review.engineRefDone', { name: engine, n: refs.length, path: refPath }));
       return { refs, refuter: { engine, count: refs.length, refutations_path: refPath }, lines: L };
     }
-    fallback = eng.onFail(c.proj.id, c.cfg, { role: 'refuter', name: engine, fail: res.fail, round, scope: 'task', task: c.task.id });
-    L.push(ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }));
+    fallback = eng.onFail(c.proj.id, c.cfg, { role: 'refuter', name: res.engine, fail: res.fail || { key: 'wf.review.engineFailed', vars: { name: engine }, reason: 'roster' }, round, scope: 'task', task: c.task.id });
+    L.push(ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }), ...eng.cooledLines(ctx.t, res.cooled));
   }
   const prompt = rv.refuterInstructions({
     task: c.task, briefPath: path.join(c.dir, 'brief.md'), reviewPath: path.join(c.wt, '.crew', 'REVIEW.md'),

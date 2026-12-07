@@ -11,5 +11,6 @@
   "roles.engine.ok": "defined, command found",
   "roles.engine.usedBy": "on the roster for {roles}",
   "roles.engine.unused": "not on the roster (not used)",
+  "roles.engine.cooling": "; usage limit, not used until {until}",
   "roles.engine.line": "  {name}: {state}; {use}"
 }

@@ -15,6 +15,8 @@ const { CrewError } = require('../core/errors');
 const { clean } = require('../core/redact');
 const rv = require('./review');
 const def = require('./enginedef');
+const roster = require('../core/roster');
+const cooldown = require('../core/cooldown');
 
 const TIMEOUT_MS = 15 * 60 * 1000;
 const RESULT_FILE_MAX = 16 * 1024 * 1024;
@@ -116,7 +118,11 @@ function run({ cwd, name, input, engineTxt }) {
     });
     if (r.error || r.status !== 0) {
       const detail = failReason(r);
-      return { fail: { key: 'wf.review.engineFailed', vars: { name, detail }, reason: detail } };
+      // the whole message is kept (cut) for the usage-limit check: a reset time is often not on the last line
+      const text = clean(`${r.stderr || ''}
+${r.stdout || ''}
+${(r.error && r.error.message) || ''}`, 4000);
+      return { fail: { key: 'wf.review.engineFailed', vars: { name, detail }, reason: detail, text } };
     }
     const raw = d.result === 'file' ? readResultFile(values.result_file) : r.stdout;
     const out = raw === null ? { list: null, reason: 'the engine left no readable result file' } : parseOutput(raw, d.resultPath);
@@ -134,10 +140,48 @@ const fallbackOf = (cfg, role) => (((cfg.roles || {})[role] || {}).fallback === 
 
 // A failed run: throw the old error (fallback "none") or record the fallback and return { engine, reason }.
 function onFail(projectId, cfg, { role, name, fail, round, scope, task }) {
-  if (fallbackOf(cfg, role) === 'none') throw new CrewError(fail.key, fail.vars);
+  // the roster itself names claude after the cooling engines: that is no fallback the role refused
+  if (fallbackOf(cfg, role) === 'none' && !fail.toClaude) throw new CrewError(fail.key, fail.vars);
   const data = { role, engine: name, reason: fail.reason, round, scope };
   events.append(projectId, { type: 'review.engine_fallback', src: 'cli', ...(task ? { task } : {}), data });
   return { engine: name, reason: fail.reason };
 }
 
-module.exports = { check, run, onFail, fallbackOf, failReason };
+// A failed run that reads as a usage, quota or rate limit (only a failed exit: an answer that merely mentions a limit is not one).
+const limitHit = (fail) => !!fail && fail.key === 'wf.review.engineFailed' && cooldown.isLimit(`${fail.text || ''} ${fail.reason || ''}`);
+
+// Runs a role's engines in roster order. A cooling engine is skipped; an engine that fails with a usage or rate limit is
+// marked cooling until its reset time (event engine.cooldown) and the next one is tried. `explicit`: one engine the user
+// named (--engine): it is run even while cooling, and only it.
+// -> { list, engine, cooled } | { fail, engine, cooled } (a failure that is not a limit) | { claude: true, engine: 'claude', cooled }
+//    (the roster reached claude) | { fail, engine, cooled, allCooling: true } (every external engine cools, fallback is next).
+function runChain({ cfg, role, projectId, explicit, cwd, input, engineTxt, task, scope, round, now }) {
+  const chain = explicit ? [explicit] : roster.chainOf(cfg, role);
+  const cooled = [];
+  let last = null;
+  let toClaude = false;
+  for (const name of chain) {
+    if (name === 'claude') { if (!cooled.length) return { claude: true, engine: 'claude', cooled }; toClaude = true; break; }
+    const was = explicit ? null : cooldown.entry(name, now);
+    if (was) { cooled.push({ engine: name, until: was.until, skipped: true }); last = { name, until: was.until }; continue; }
+    const res = run({ cwd, name, input, engineTxt });
+    if (!res.fail) return { list: res.list, engine: name, cooled };
+    if (!limitHit(res.fail)) return { fail: res.fail, engine: name, cooled };
+    const u = cooldown.mark(name, `${res.fail.text || ''}
+${res.fail.reason || ''}`, now);
+    cooled.push({ engine: name, until: u.until, named: u.named });
+    events.append(projectId, { type: 'engine.cooldown', src: 'cli', ...(task ? { task } : {}), data: { role, engine: name, until: u.until, named: u.named, reason: res.fail.reason, round, scope } });
+    last = { name, until: u.until, reason: res.fail.reason, fail: res.fail };
+  }
+  const name = last ? last.name : chain[0];
+  const until = new Date(last ? last.until : Date.now()).toISOString();
+  // the last engine that ran keeps its own error (same message and reason as before cooldowns); when all were skipped, say so
+  const fail = last && last.fail ? { ...last.fail } : { key: 'wf.review.engineCooling', vars: { name, until }, reason: `usage limit, cooling until ${until}` };
+  if (toClaude) fail.toClaude = true;
+  return { fail, engine: name, cooled, allCooling: true };
+}
+
+// One line per engine that cooled or was skipped while cooling, in the user's language.
+const cooledLines = (t, cooled) => (cooled || []).map((x) => t(x.skipped ? 'wf.review.engineCoolingSkip' : 'wf.review.engineCooled', { name: x.engine, until: new Date(x.until).toISOString() }));
+
+module.exports = { check, run, runChain, cooledLines, limitHit, onFail, fallbackOf, failReason };
