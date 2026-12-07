@@ -132,6 +132,7 @@ function onAgent(payload) {
 
   // The live pids at dispatch, so the stop can tell what the worker started (leftovers.js). Never blocks the dispatch.
   const snap = worker ? leftovers.snapshot({}, leftovers.budgetLeft('pre-tool-use')) : null;
+  if (worker) require('./shellwin').arm(process.ppid);
   sess.remember(h.pid, key, { task: id, type, bg, worker, ts: Date.now(), agent: null, stopped: false, session: h.sid || null, ...(snap ? { snap } : {}), ...(eng.engine ? { codex: true } : {}) });
   sess.touch(h, (s) => sess.addTask(s, id));
 

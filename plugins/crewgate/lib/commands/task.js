@@ -202,7 +202,7 @@ function lastLeftovers(projectId, taskId) {
     const e = all[all.length - 1];
     if (!e || !e.data) return null;
     if (e.data.skipped) return { skipped: String(e.data.skipped).slice(0, 60), count: 0, programs: {}, shared: false, ts: e.ts };
-    return { count: Number(e.data.count) || 0, programs: e.data.programs || {}, shared: e.data.shared === true, ts: e.ts };
+    return { count: Number(e.data.count) || 0, programs: e.data.programs || {}, shared: e.data.shared === true && e.data.attributed !== true, attributed: e.data.attributed === true, ts: e.ts };
   } catch { return null; }
 }
 

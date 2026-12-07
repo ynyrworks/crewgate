@@ -54,10 +54,13 @@ function main() {
     if (over) return fail('error', 'stdin larger than the limit');
     // Fast path: PreToolUse for a Bash command that is not a push / merge / PR has nothing to do. Answer here,
     // before the worker thread and the rest of crewgate are loaded (every Bash call passes through this hook).
-    if (event === 'pre-tool-use') {
+    if (event === 'pre-tool-use' || event === 'post-tool-use') {
       try {
         const text = Buffer.concat(chunks).toString('utf8');
-        if (bashNoop(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text))) return finish('{}');
+        const payload = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+        // when each shell command ran and for which agent, so a leftover process can be traced to its worker (shellwin.js)
+        require('../lib/hooks/shellwin').note(event, payload);
+        if (event === 'pre-tool-use' && bashNoop(payload)) return finish('{}');
       } catch { /* not JSON or unusual: take the normal path */ }
     }
     try {
