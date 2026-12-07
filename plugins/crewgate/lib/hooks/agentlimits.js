@@ -7,6 +7,7 @@
 //   worker, reviewer, refuter, investigator also: an inline loop with no end (node -e, python -c, powershell, a bash while true,
 //   yes > /dev/null, stress without a time limit) and a shell loop that starts more background copies than half the
 //   CPU cores. A script or a file is never read, and nothing here limits a process once it runs.
+//   worker, reviewer, refuter, investigator also: a crew command only the orchestrator runs (orchestratorCrew below).
 const os = require('os');
 const G = require('./gitcmd');
 
@@ -22,6 +23,39 @@ const JS_LOOP = /\bwhile\s*\(\s*(true|1|!0|!!1)\s*\)|\bfor\s*\(\s*;\s*;\s*\)/;
 const PY_LOOP = /\bwhile\s+\(?\s*(True|1)\s*\)?\s*:/;
 const PS_LOOP = /\bwhile\s*\(\s*(\$true|1)\s*\)|\bfor\s*\(\s*;\s*;\s*\)/i;
 const FOR_RE = /(?:^|[;&|\n({]|\b(?:then|do|else)\b)\s*for\s+\w+\s+in\s+([^;\n]*?)\s*;?\s*(?:\n\s*)?do\b([\s\S]*?)\bdone\b/g;
+// Crew commands only the orchestrator runs: dispatch and cancel, acceptance, merges, gates, plan changes, the review steps
+// around a reviewer, lessons, handoffs, releases and setup. Written only in the agent files, such a rule does not hold
+// (a worker handing work back to its orchestrator, a teammate approving itself), so a crew subagent is denied these here.
+// Its own calls pass: task report, slot run, review submit, plan review submit, lesson add and find, and every read.
+const CREW_ORCH = {
+  task: new Set(['create', 'send-back', 'accept', 'merge', 'cancel', 'run']),
+  gate: new Set(['ask', 'answer']),
+  review: new Set(['run', 'filter', 'finalize', 'dismiss', 'keep', 'followup']),
+  lesson: new Set(['promote', 'retire']),
+  handoff: new Set(['create', 'accept', 'cancel']),
+  release: new Set(['record']),
+  update: new Set(['apply', 'cleanup']),
+};
+const PLAN_READ = new Set(['list', 'show', 'drift-stats', 'help']);
+const isCrewCli = (w) => /^crew(\.js|\.cmd)?$/.test(G.base(w || ''));
+
+// The words after the crew CLI -> "crew <group> <action>" when only the orchestrator may run it, else null.
+function orchestratorCrew(words) {
+  if (words.some((w) => w === '--help' || w === '-h')) return null;
+  const pos = words.filter((w) => !w.startsWith('-'));
+  const [group, action] = pos;
+  if (!group || action === 'help') return null;
+  const name = (...w) => ['crew', ...w].join(' ');
+  if (group === 'init') return name('init');
+  if (group === 'task' && action === 'clean') return words.includes('--apply') ? name('task', 'clean') : null;
+  if (group === 'plan') {
+    if (!action || PLAN_READ.has(action)) return null;
+    if (action === 'review') return pos[2] && !['submit', 'show', 'help'].includes(pos[2]) ? name('plan', 'review', pos[2]) : null;
+    return name('plan', action);
+  }
+  return CREW_ORCH[group] && CREW_ORCH[group].has(action) ? name(group, action) : null;
+}
+
 const DISCARD = /(?:>|>>|&>)\s*(?:\/dev\/null|nul)\b/i;
 
 // The text with the inside of every quoted string removed: a command that only mentions a loop (grep, rg, git commit -m)
@@ -107,6 +141,10 @@ function scan(command, type, depth = 0, shellTimed = false, cores) {
           || (/(?:^|[;&|(]\s*)python[\d.]*(\.exe)?\s+-c\b/i.test(bare) && PY_LOOP.test(bare)))) return loop();
       return scan(wrapped, type, depth + 1, direct, cores);
     }
+    if (isCrewCli(cmd) || ((cmd === 'node' || cmd === 'nodejs') && isCrewCli(rest[0]))) {
+      const w = orchestratorCrew(isCrewCli(cmd) ? rest : rest.slice(1));
+      return w ? { word: w, crew: true } : null;
+    }
     if (cmd === 'timeout') { const inner = timeoutInner(rest); return inner && inner.length ? one(inner, op, true) : null; }
     const w0 = /^(then|do|else)$/.test(seg[0]) ? seg.slice(1) : seg;
     if (w0[0] === 'while' && w0.length === 2 && (w0[1] === 'true' || w0[1] === ':')) return shellTimed ? null : { word: 'while', loop: true };
@@ -150,4 +188,4 @@ function scan(command, type, depth = 0, shellTimed = false, cores) {
 
 const limited = (type) => ROLES.has(type);
 
-module.exports = { scan, limited };
+module.exports = { scan, limited, orchestratorCrew };

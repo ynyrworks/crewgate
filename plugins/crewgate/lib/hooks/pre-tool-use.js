@@ -273,7 +273,7 @@ function onAgentLimit(payload, command) {
       } catch { /* ignore */ }
     }
     const lang = h ? h.lang() : 'en';
-    const key = hit.loop ? 'limit.loop' : hit.word === 'git' ? 'limit.git' : 'limit.kill';
+    const key = hit.crew ? 'limit.crew' : hit.loop ? 'limit.loop' : hit.word === 'git' ? 'limit.git' : 'limit.kill';
     return C.deny(i18n.t(lang, `hooks.${key}`, { type, word: hit.word }));
   } catch { return null; }
 }
