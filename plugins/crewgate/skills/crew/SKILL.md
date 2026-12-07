@@ -119,8 +119,8 @@ In Codex there is no `$ARGUMENTS`: take the sub-command from what the user said,
    it back (step 9). If it ran a load test or a long-running process, check yourself that nothing is left: a
    worker's "nothing left" is a claim. Stop what is left by pid, after checking its command line, and tell the user.
 8. **Review.** Run the pipeline in `references/review-pipeline.md`:
-   `crew review run <id>` → dispatch the reviewer subagent with the printed prompt →
-   `crew review filter <id>` → dispatch the refuter with the printed prompt →
+   `crew review run <id>`; an external reviewer (Codex by default, see `crew doctor`) also filters, refutes and finalizes. With `claude`:
+   dispatch the reviewer subagent with the printed prompt → `crew review filter <id>` → dispatch the refuter with the printed prompt →
    `crew review finalize <id> [--refutations-file F]` → `crew review show <id>`. You only ever read the survivors.
    Dismiss a finding you judge wrong or irrelevant, so it does not come back:
    `crew review dismiss <id> <finding-id> --reason "..." [--scope once|always]` (`once` without `--scope`). If a subagent's save is refused, take its final message (the JSON array) and save it with `crew review submit <id> --round N --file F` or `--json '<array>'` (same for `crew plan review submit`). A finding the filter dropped that you judge real: `crew review keep <id> <finding-id> --reason "..."`. A real finding that this task will not fix is a **follow-up**: propose it with
