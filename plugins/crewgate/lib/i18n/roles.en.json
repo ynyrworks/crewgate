@@ -1,0 +1,15 @@
+{
+  "roles.title": "Roster (the \"roles\" table in {file}; a project may override single fields in .claude/crew.json)",
+  "roles.line": "  {role} engines: {chain}  model: {model}  agent: {agent}  (engine from: {from})",
+  "roles.fallback": "fallback",
+  "roles.src.default": "built-in default",
+  "roles.src.global": "global roster",
+  "roles.src.project": "this project's .claude/crew.json",
+  "roles.enginesTitle": "Engines:",
+  "roles.engine.undefined": "not enabled (no entry under engines in the global config)",
+  "roles.engine.notFound": "defined, command not found",
+  "roles.engine.ok": "defined, command found",
+  "roles.engine.usedBy": "on the roster for {roles}",
+  "roles.engine.unused": "not on the roster (not used)",
+  "roles.engine.line": "  {name}: {state}; {use}"
+}

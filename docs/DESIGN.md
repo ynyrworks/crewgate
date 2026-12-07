@@ -26,6 +26,10 @@ Goals
   7. rules live as prose that gets forgotten.
 - Engine-agnostic roles. Default: Claude for every role. Codex CLI is an optional
   reviewer engine.
+- One roster (`lib/core/roster.js`): the global config's `roles` is the table of which engine (an ordered
+  `engines` list: the first in use, the rest stand by), model, agent and fallback each role uses; a project's
+  `roles` overrides single fields. `config.load` builds `cfg.roles` from it, and `roster.engineOf(cfg, role)`
+  is the one way to ask which engine a role uses. `crew roles` shows the result and where each value comes from.
 
 Non-goals (first release)
 - No LLM calls from hooks or the board. No network access, with one exception: the board's update check

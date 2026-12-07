@@ -107,7 +107,7 @@ function reviewRun(argv, ctx) {
   plans.checkSlug(a.slug);
   const cfg = ctx.config().config;
   if (sub === 'run') {
-    const engine = a.engine || ((cfg.roles || {}).reviewer || {}).engine || 'claude';
+    const engine = a.engine || require('../core/roster').engineOf(cfg, 'reviewer');
     if (engine !== 'claude') eng.check(engine);
     const r = pr.start(root, proj.id, cfg, a.slug, { node: a.node, force: !!a.force });
     let fallback = null;
@@ -151,7 +151,7 @@ function reviewRun(argv, ctx) {
     for (const d of r.dropped.filter((x) => x.reason !== 'duplicate')) L.push(ctx.t('plan.review.droppedEntry', { id: (d.finding && d.finding.id) || '?', reason: d.reason, detail: d.detail }));
     for (const f of r.kept) L.push(`  ${brief(f)}`);
     let fallback = null;
-    const engine = ((cfg.roles || {}).refuter || {}).engine || 'claude';
+    const engine = require('../core/roster').engineOf(cfg, 'refuter');
     if (r.refuter && engine !== 'claude') {
       const dir = pr.dirOf(proj.id, a.slug);
       const packet = fs.readFileSync(pr.roundFile(dir, r.round, 'packet.md'), 'utf8');

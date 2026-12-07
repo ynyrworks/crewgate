@@ -1,0 +1,15 @@
+{
+  "roles.title": "排班表（{file} 裡的 \"roles\"；專案可以在 .claude/crew.json 覆寫個別欄位）",
+  "roles.line": "  {role} 引擎：{chain}  模型：{model}  agent：{agent}（引擎來自：{from}）",
+  "roles.fallback": "備援",
+  "roles.src.default": "內建預設",
+  "roles.src.global": "全域排班表",
+  "roles.src.project": "本專案的 .claude/crew.json",
+  "roles.enginesTitle": "引擎：",
+  "roles.engine.undefined": "未啟用（全域設定的 engines 底下沒有這一項）",
+  "roles.engine.notFound": "已定義，找不到指令",
+  "roles.engine.ok": "已定義，找得到指令",
+  "roles.engine.usedBy": "排在 {roles}",
+  "roles.engine.unused": "沒有排班（不會被使用）",
+  "roles.engine.line": "  {name}：{state}；{use}"
+}

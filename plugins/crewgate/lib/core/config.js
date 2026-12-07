@@ -9,6 +9,7 @@ const json = require('./json');
 const project = require('./project');
 const events = require('./events');
 const { CrewError } = require('./errors');
+const roster = require('./roster');
 
 const DEFAULTS = Object.freeze({
   version: 1,
@@ -98,6 +99,7 @@ const SCHEMA = [
   f('roles', 'object', d('Role map; add your own roles next to the built-in ones.', '角色對照表；可在內建角色之外自行新增。')),
   f('roles.*', 'object', d('One role.', '單一角色。')),
   f('roles.*.engine', 'string', d('"claude" or the name of an engine defined in the global config (engines are never read from this file). Left out for reviewer and refuter: "codex" when the global config defines a codex engine whose command is found, otherwise "claude".', '"claude" 或全域設定中定義的引擎名稱（引擎定義不會從此檔讀取）。reviewer 與 refuter 沒寫時：全域設定有定義且找得到指令的 codex 引擎就用 "codex"，否則用 "claude"。')),
+  f('roles.*.engines', 'array', d('Ordered engines for this role, overriding the roster in the global config for this project: the first is used, the next ones stand in while an engine cools down after a usage or rate limit. Each is "claude" or a global engine name.', '此角色依序使用的引擎，只在本專案覆寫全域設定裡的排班表：用第一個，某個引擎因用量或速率限制冷卻時改用下一個。每個都是 "claude" 或全域引擎名稱。'), { itemType: 'string' }),
   f('roles.*.fallback', 'string', d('What a reviewer or refuter does when its external engine fails (error, timeout, no usable JSON): claude (use the Claude subagent instead, the default) or none (stop with the error).', '審查者或反駁者的外部引擎失敗（錯誤、逾時、沒有可用的 JSON）時的處理：claude（改用 Claude 子代理，預設）或 none（直接報錯停止）。'), { enum: ['claude', 'none'] }),
   f('roles.*.model', 'string', d('inherit, opus, sonnet, haiku or a full model id.', 'inherit、opus、sonnet、haiku 或完整模型 ID。')),
   f('roles.*.agent', 'string', d('Agent name used for this role.', '此角色使用的 agent 名稱。')),
@@ -181,6 +183,13 @@ const GLOBAL_SCHEMA = [
   f('prices.*.output', 'number', d('Output price.', '輸出單價。'), { min: 0 }),
   f('prices.*.cache_write', 'number', d('Cache write price.', '快取寫入單價。'), { min: 0 }),
   f('prices.*.cache_read', 'number', d('Cache read price.', '快取讀取單價。'), { min: 0 }),
+  f('roles', 'object', d('The roster: which engine, model and agent each role uses, for every project. A project\'s own roles in .claude/crew.json override single fields. `crew roles` shows the result.', '排班表：每個角色用哪個引擎、模型與 agent，所有專案共用。專案在 .claude/crew.json 的 roles 只覆寫個別欄位。`crew roles` 會顯示合併後的結果。')),
+  f('roles.*', 'object', d('One role (orchestrator, worker, reviewer, refuter, or your own).', '單一角色（orchestrator、worker、reviewer、refuter 或自訂）。')),
+  f('roles.*.engine', 'string', d('"claude" or the name of an engine defined under engines.', '"claude" 或 engines 底下定義的引擎名稱。')),
+  f('roles.*.engines', 'array', d('Ordered engines: the first is used; the next ones stand in while an engine cools down after a usage or rate limit. Overrides engine.', '依序使用的引擎：用第一個；某個引擎因用量或速率限制冷卻時改用下一個。設了就取代 engine。'), { itemType: 'string' }),
+  f('roles.*.model', 'string', d('inherit, opus, sonnet, haiku or a full model id.', 'inherit、opus、sonnet、haiku 或完整模型 ID。')),
+  f('roles.*.agent', 'string', d('Agent name used for this role.', '此角色使用的 agent 名稱。')),
+  f('roles.*.fallback', 'string', d('When the role\'s external engines fail: claude (use the Claude subagent) or none (stop with the error).', '角色的外部引擎都失敗時：claude（改用 Claude 子代理）或 none（報錯停止）。'), { enum: ['claude', 'none'] }),
   f('engines', 'object', d('External review engines (for example a Codex CLI reviewer). Defined only here, never in a project: a project can only name an engine in roles.*.engine.', '外部審查引擎（例如 Codex CLI）。只能定義在這裡，專案設定無法定義；專案只能在 roles.*.engine 以名稱引用。')),
   f('engines.*', 'object', d('One engine.', '單一引擎。')),
   f('engines.*.command', 'string', d('Executable to run (resolved through PATH; on Windows .cmd and .bat files work too).', '要執行的程式（依 PATH 尋找；Windows 也支援 .cmd 與 .bat）。')),
@@ -311,6 +320,10 @@ function validate(obj, root) {
         errors.push({ path: p, key: 'config.err.engine', vars: { value }, message: require('./i18n').t('en', 'config.err.engine', { path: p, value }) });
       }
     }
+    for (const { path: p, value } of expand(obj, 'roles.*.engines')) {
+      const bad1 = Array.isArray(value) ? value.find((v) => typeof v === 'string' && v !== 'claude' && !(v in engines)) : undefined;
+      if (bad1 !== undefined) errors.push({ path: p, key: 'config.err.engine', vars: { value: bad1 }, message: require('./i18n').t('en', 'config.err.engine', { path: p, value: bad1 }) });
+    }
   }
   return errors;
 }
@@ -347,19 +360,19 @@ function reviewEngineDefault() {
 
 // Fills roles.reviewer/refuter.engine from reviewEngineDefault() unless the project named a valid
 // engine for that role. -> { reviewer: { engine, source: 'project' | 'default' }, refuter: ... }
-function applyRoleDefaults(merged, user, errors) {
+// Since the roster (roster.js), every role is built from the layers; the review default is one of them.
+// Sets merged.roles and merged's role sources (on the load result) -> { reviewer: { engine, source }, refuter: ... }
+// (source: 'project', 'global' or 'default'), the shape `crew doctor` reads.
+function applyRoleDefaults(merged, user, errors, res) {
+  let globalRoles = null;
+  try { globalRoles = loadGlobal().config.roles; } catch { /* no global roster */ }
+  const projectRoles = isObj(user) && isObj(user.roles) ? user.roles : null;
+  const bad = (p) => errors.some((e) => e.path === p || e.path.startsWith(`${p}[`));
+  const built = roster.build({ defaults: DEFAULTS.roles, global: globalRoles, project: projectRoles, reviewDefault: reviewEngineDefault, reviewRoles: REVIEW_ROLES, projectBad: bad });
+  merged.roles = built.roles;
+  if (res) res.roleSources = built.sources;
   const out = {};
-  let def = null;
-  for (const role of REVIEW_ROLES) {
-    const u = isObj(user) && isObj(user.roles) && isObj(user.roles[role]) ? user.roles[role] : null;
-    const explicit = u && typeof u.engine === 'string' && !errors.some((e) => e.path === `roles.${role}.engine`);
-    if (!isObj(merged.roles)) merged.roles = {};
-    if (!isObj(merged.roles[role])) merged.roles[role] = clone(DEFAULTS.roles[role]);
-    if (explicit) { out[role] = { engine: merged.roles[role].engine, source: 'project' }; continue; }
-    if (!def) def = reviewEngineDefault();
-    merged.roles[role].engine = def.engine;
-    out[role] = { engine: def.engine, source: 'default' };
-  }
+  for (const role of REVIEW_ROLES) out[role] = { engine: built.roles[role].engine, source: built.sources[role].engine };
   return out;
 }
 
@@ -380,7 +393,7 @@ function loadFor(workTree, root) { return load(configDir(workTree, root)); }
 function load(root) {
   const file = configFile(root);
   const res = { config: clone(DEFAULTS), errors: [], warnings: [], file, exists: false };
-  const fallback = () => { res.roleEngines = applyRoleDefaults(res.config, null, []); return res; };
+  const fallback = () => { res.roleEngines = applyRoleDefaults(res.config, null, [], res); return res; };
   let raw;
   try {
     raw = fs.readFileSync(file, 'utf8');
@@ -413,7 +426,7 @@ function load(root) {
     const top = e.path.replace(/\[\d+\]$/, '');
     if (top) setPath(merged, top, getPath(DEFAULTS, top));
   }
-  res.roleEngines = applyRoleDefaults(merged, user, errors);
+  res.roleEngines = applyRoleDefaults(merged, user, errors, res);
   res.config = merged;
   return res;
 }

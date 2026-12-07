@@ -215,6 +215,7 @@
   "wf.doctor.engineReason.probe-off": "probing is switched off",
   "wf.doctor.name.roles": "Review roles",
   "wf.doctor.roleSource.project": "set in .claude/crew.json",
+  "wf.doctor.roleSource.global": "set in the global roster",
   "wf.doctor.roleSource.default": "default",
   "wf.doctor.rolesCodex": "reviewing and refuting default to Codex ({command})",
   "wf.doctor.rolesNoCodex.not-defined": "no codex engine in {file}, so reviewing and refuting default to claude (sonnet); add engines.codex (command and args) there to review with Codex",

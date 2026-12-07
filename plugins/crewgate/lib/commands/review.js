@@ -15,6 +15,7 @@ const rv = require('../features/review');
 const lessons = require('../features/lessons');
 const plans = require('../core/plans');
 const pr = require('../core/plan-review');
+const roster = require('../core/roster');
 
 const ROUND = { '--round': { dest: 'round', int: true } };
 const SPECS = {
@@ -198,7 +199,7 @@ function runEngine(c, name, round, sc) {
 function doRun(ctx, a) {
   const c = ctxOf(ctx, a.task);
   for (const w of c.warnings) ctx.err(`warning: ${w.message}`);
-  const engine = a.engine || (c.cfg.roles.reviewer || {}).engine || 'claude';
+  const engine = a.engine || roster.engineOf(c.cfg, 'reviewer');
   if (engine !== 'claude') eng.check(engine);
   if (engine !== 'claude' && refuterEngineOf(c, a) !== 'claude') eng.check(refuterEngineOf(c, a));
   if (a.refuterEngine && a.refuterEngine !== 'claude') eng.check(a.refuterEngine);
@@ -332,7 +333,7 @@ function doKeep(ctx, a) {
 // ---------------------------------------------------------------- filter
 const brief =(f) => `${f.id} [${f.severity}] ${f.category} ${f.file}:${f.line}  ${clean(f.claim || '', 140)}`;
 
-const refuterEngineOf = (c, a) => a.refuterEngine || (c.cfg.roles.refuter || {}).engine || 'claude';
+const refuterEngineOf = (c, a) => a.refuterEngine || roster.engineOf(c.cfg, 'refuter');
 
 function doFilter(ctx, a) {
   const c = ctxOf(ctx, a.task);

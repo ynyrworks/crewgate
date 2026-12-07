@@ -215,6 +215,7 @@
   "wf.doctor.engineReason.probe-off": "探測已關閉",
   "wf.doctor.name.roles": "審查角色",
   "wf.doctor.roleSource.project": "由 .claude/crew.json 指定",
+  "wf.doctor.roleSource.global": "由全域排班表指定",
   "wf.doctor.roleSource.default": "預設",
   "wf.doctor.rolesCodex": "審查與反駁預設使用 Codex（{command}）",
   "wf.doctor.rolesNoCodex.not-defined": "{file} 沒有定義 codex 引擎，審查與反駁預設改用 claude（sonnet）；在該檔加上 engines.codex（command 與 args）即可改用 Codex 審查",
