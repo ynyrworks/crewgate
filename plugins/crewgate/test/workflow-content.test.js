@@ -168,3 +168,9 @@ test('crew skill points at the plan skill and commands.md lists the plan state c
   const cmds = read('skills', 'crew', 'references', 'commands.md');
   for (const c of ['plan finalize', 'plan part', 'plan close', 'plan reopen', 'plan adopt']) assert.ok(cmds.includes(`crew ${c}`), c);
 });
+
+test('crew skill: a report to the user says done, left and decision, without passing on hedging', () => {
+  const text = read('skills', 'crew', 'SKILL.md');
+  assert.ok(text.includes('A report says what was done, what is left and what the user must decide'));
+  assert.ok(text.includes('Do not pass on a worker\'s or reviewer\'s hedging'));
+});
