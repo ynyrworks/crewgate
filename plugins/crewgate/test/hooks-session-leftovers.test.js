@@ -139,3 +139,14 @@ test('lessons count: a session started in a worktree shows the count of the main
   assert.ok(l(inMain).includes(': 1'), l(inMain));
   assert.equal(l(inWt), l(inMain));
 });
+
+test('an accepted investigation is finished: it is not listed among open tasks, an accepted worker task still is', () => {
+  const f = H.fixture();
+  const inv = mk(f, 'accepted', { role: 'investigate' });
+  const work = mk(f, 'accepted', { branch: 'feat/w' });
+  const text = start(f);
+  const tasksLine = text.split('\n').find((l) => l.includes('accepted=')) || '';
+  assert.ok(tasksLine.includes('accepted=1'), tasksLine);
+  assert.ok(tasksLine.includes(work.id) || !tasksLine.includes(inv.id), tasksLine);
+  assert.ok(!text.includes(inv.id), text);
+});
