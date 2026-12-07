@@ -421,6 +421,13 @@ PreToolUse(Bash / PowerShell) denies, for a subagent of type `crew-worker`, `cre
   `stress-ng` without `-t` / `--timeout`. A `timeout N` prefix passes only a shell loop or `node -e` run directly under it.
   A `for` loop that starts more background jobs (`&`) than `max(2, floor(cores / 2))` (`os.cpus().length` cores, so two copies always pass) is denied; a count
   it cannot read passes. The reason tells the agent to give a count and a time limit from the brief.
+- all four (worker, reviewer, refuter, investigator): a crew command only the orchestrator runs, called as `crew`,
+  `crew.cmd` or `node <path>/crew.js`: `task create|send-back|accept|merge|cancel|run`, `task clean --apply`,
+  `gate ask|answer`, `review run|filter|finalize|dismiss|keep|followup`, every `plan` action except `list`, `show`,
+  `drift-stats`, `review submit` and `review show`, `lesson promote|retire`, `handoff create|accept|cancel`,
+  `release record`, `init`, `update apply|cleanup`. Their own calls pass (`task report`, `slot run`, `review submit`,
+  `lesson add|find`, reads, `--help`). The event's `command` is `crew <group> <action>`. Before this the rule was
+  only in the agent files, so a subagent could hand work back to its orchestrator or approve its own task.
 
 The command line is tokenised with `gitcmd.js`, so `git -C`, `cd x && ...`, `bash -c`, `powershell -Command` and git
 aliases are seen. The main session and other subagent types are never limited. The agent type is the payload's

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Roles enforced by code instead of words, and fixes for problems seen in recent use. Plan and reasons: `docs/research/team-roles-plan.md`.
+
+### Changed
+
+- A crew subagent (worker, reviewer, refuter, investigator) is denied the crew commands only the orchestrator runs: creating, sending back, accepting, merging, cancelling or running a task, asking or answering a gate, changing a plan, the review steps around a reviewer, promoting a lesson, handoffs, release records and setup. Its own calls (`task report`, `slot run`, `review submit`, `lesson add` and `find`, reads) still pass. A denial is recorded as `agent.limit` with `crew <group> <action>`.
+- The prompt an external engine (codex, grok, gemini) gets for a task review or refute starts with one line: everything is in the message, do not read files, search or run commands. With grok the same line took a review from 45 turns and about 11 minutes to one turn (task `t-20261129-wq48`). Plan review prompts are unchanged.
+- An accepted investigation task no longer counts as open at session start: it has no branch to merge, so `accepted` is where it ends.
+- The crew skill: a report to the user says what was done, what is left and what the user must decide, and does not pass on a worker's hedging.
+
+### Not verified / known limits
+
+- The inline-only line was not rerun with the real grok or codex CLI after the change; the measurement is from the investigation, with the same line added by hand.
+- The crew-command check reads the command line only, like the other agent limits: a script that calls the CLI is not seen. Codex workers started by `crew task run` are not covered.
+
 ## 0.28.0 — 2026-11-30
 
 Other AI engines (gemini, grok) can be added as reviewer or refuter with less setup, `crew doctor` lists task worktrees, and `crew status --all` shows every registered project in one list.

@@ -16,6 +16,8 @@ const lessons = require('../features/lessons');
 
 const MAX_BYTES = 4000;
 const OPEN_STATES = ['created', 'dispatched', 'returned', 'reviewing', 'accepted'];
+// An accepted investigation (role investigate) has no branch to merge: accepted is where it ends, so it is not open.
+const isOpen = (t) => OPEN_STATES.includes(t.state) && !(t.state === 'accepted' && t.role === 'investigate');
 const line = (s, n) => clean(String(s || '').replace(/[<>\r\n]+/g, ' ').replace(/\s+/g, ' ').trim(), n);
 
 function openHandoffs(pid) {
@@ -78,7 +80,7 @@ function build(h, perState, card, ready, extra = []) {
   const byState = {};
   let list = [];
   try { list = tasks.list(h.pid); } catch { /* none */ }
-  for (const t of list) if (OPEN_STATES.includes(t.state)) (byState[t.state] = byState[t.state] || []).push(t);
+  for (const t of list) if (isOpen(t)) (byState[t.state] = byState[t.state] || []).push(t);
   const parts = [];
   for (const s of OPEN_STATES) {
     const ts = byState[s];

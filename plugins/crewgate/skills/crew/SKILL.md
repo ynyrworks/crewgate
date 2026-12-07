@@ -56,6 +56,7 @@ In Codex there is no `$ARGUMENTS`: take the sub-command from what the user said,
   `Waiting for you: <the one decision>`, or `Nothing needed from you: I continue when <task> returns`.
 - A decision the user must make is the last thing in the message, asked once, as one question: the status line is that question.
   Never put it in the middle of a report, and never bundle it with a second question.
+- A report says what was done, what is left and what the user must decide, in plain statements. Do not pass on a worker's or reviewer's hedging, disclaimers or preamble: state once, as a fact, what was not run or not verified, and drop the rest.
 
 ## The loop
 
