@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 — 2026-12-08
 
-Roles enforced by code instead of words, and fixes for problems seen in recent use. Plan and reasons: `docs/research/team-roles-plan.md`.
+One roster of engines for every role (`crew roles`), reviews on Codex by default when it is set up, an engine at its usage limit cools down and the next one takes over, and roles enforced by code instead of words. Plan and reasons: `docs/research/team-roles-plan.md`.
 
 ### Changed
 
