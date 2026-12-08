@@ -1,6 +1,6 @@
 {
   "name": "crewgate",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "Delegate coding work to AI subagents in Claude Code, and be sure it does what you want: plans you approve, independent review, approval gates and a local record.",
   "author": { "name": "Ynyr" },
   "license": "MIT",
