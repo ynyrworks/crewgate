@@ -8,6 +8,8 @@ const h = require('./helpers');
 const u = require('./workflow-util');
 
 h.setupHome();
+// a usage-limit failure cools the engine (lib/core/cooldown.js); each test starts with none cooling
+test.beforeEach(() => fs.rmSync(require('../lib/core/cooldown').file(), { force: true }));
 const config = require('../lib/core/config');
 const paths = require('../lib/core/paths');
 const events = require('../lib/core/events');
@@ -156,6 +158,7 @@ test('task review: fallback "none" keeps the old error and records no event', ()
   const r = h.crew(['review', 'run', s.t.id], s.repo);
   assert.equal(r.code, 1);
   assert.match(r.err, /fake failed: .*usage limit/);
+  fs.rmSync(require('../lib/core/cooldown').file(), { force: true }); // the usage limit cooled "fake"; the next case is about no JSON
   const p = taskSetup('prose', { reviewer: { fallback: 'none' } });
   const x = h.crew(['review', 'run', p.t.id], p.repo);
   assert.equal(x.code, 1);
@@ -238,6 +241,7 @@ test('fallback reason is one short line: the last non-empty stderr line, whitesp
   assert.equal(r.code, 0, r.err);
   assert.equal(r.data.fallback.reason, 'Error: usage limit reached');
   assert.equal(s.fallbacks()[0].data.reason, 'Error: usage limit reached');
+  fs.rmSync(require('../lib/core/cooldown').file(), { force: true }); // run the engine again (it cooled), for the text line
   const out = h.crew(['review', 'run', s.t.id, '--round', '2'], s.repo).out;
   assert.match(out.split('\n')[0], /^Engine fake failed \(Error: usage limit reached\); using the Claude subagent/);
 });

@@ -94,7 +94,7 @@ function noteLeftovers(h, found, agentId) {
     // is not observed directly (PostToolUse counts subagent tools too), so a background run stands for it.
     const since = Number(found.rec.snap.ts) || Number(found.rec.ts) || 0;
     const sharedHint = found.rec.bg === true || otherSubagents(h, agentId, since);
-    const res = leftovers.check(h.pid, found.rec, others, { sharedHint, budgetMs: leftovers.budgetLeft('subagent-stop') });
+    const res = leftovers.check(h.pid, found.rec, others, { sharedHint, agentId, budgetMs: leftovers.budgetLeft('subagent-stop') });
     if (!res) return;
     events.append(h.pid, {
       type: 'task.leftovers', src: 'hook', session: h.sid, agent: agentId || null, task: found.id,

@@ -423,7 +423,8 @@ Module._load = function (req, parent) { const r = orig.apply(this, arguments); t
   const libs = () => fs.readdirSync(dir).filter((n) => n.startsWith('seen.json')).flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').filter(Boolean)).map(fwd).filter((x) => /\/plugins\/crewgate\/lib\//.test(x));
   const r = H.runHook('pre-tool-use', bash(f, 'ls -la', 'fp1'), { cwd: f.repo, env });
   assert.equal(r.out, '{}');
-  assert.deepEqual(libs().map((x) => path.basename(x)).sort(), ['prefilter.js', 'timeouts.js']);
+  // shellwin.js notes shell-call windows for the leftover check before the fast path; it loads built-in modules only
+  assert.deepEqual(libs().map((x) => path.basename(x)).sort(), ['prefilter.js', 'shellwin.js', 'timeouts.js']);
   // a git-like command does load the handler (the probe works)
   H.runHook('pre-tool-use', bash(f, 'git push', 'fp2'), { cwd: f.repo, env });
   assert.ok(libs().length > 5);

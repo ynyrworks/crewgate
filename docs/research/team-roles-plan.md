@@ -16,7 +16,7 @@
 
 | # | 現象 | 頻率／證據 | 狀態 | 建議修法 | 優先 |
 |---|---|---|---|---|---|
-| P1 | 任務驗收時常看到「worker 停止後還有 N 個程序」 | 事件 `task.leftovers` 136 次，115 次 count>0，75 次標 `shared`（別的 worker 同時在跑）；111 個任務有 67 個被警告。任務報告裡的例子是 grep、tr、sleep、node | 未修；警告本身說「不一定是它留下的」 | 用 job 或父行程鏈判斷歸屬，只報這個 worker 自己的子行程；看不出歸屬的另列一行，不算警告（D1） | 高 |
+| P1 | 任務驗收時常看到「worker 停止後還有 N 個程序」 | 事件 `task.leftovers` 136 次，115 次 count>0，75 次標 `shared`（別的 worker 同時在跑）；111 個任務有 67 個被警告。任務報告裡的例子是 grep、tr、sleep、node | **第二輪已修（D1，cad4cbb）** | 用 job 或父行程鏈判斷歸屬，只報這個 worker 自己的子行程；看不出歸屬的另列一行，不算警告（D1） | 高 |
 | P2 | Windows CI 偶發失敗，重跑就過 | board-autostart、hooks-contract 延遲、holder 30 秒逾時、fixture 的 `git add` 無訊息 exit 1；`docs/research/ci-flaky-tests-report.md`；調查任務 `t-20261127-59z3` | 有 workaround（放寬時限、失敗時印證據、重跑一次）；原因未證實，未改的程式碼 40 個 job 也沒重現 | 等 Repeat workflow 累積到真的失敗，再看印出的證據；不要再盲改時限 | 中 |
 | P3 | grok 當審查者跑不完或回錯格式 | `review.engine_fallback` 6 次（2026-11-29）：grok `max turns reached` 1 次、`no JSON array in field "text"` 2 次；調查 `t-20261129-wq48`：120 行 diff 用掉 45 回合、116 次工具呼叫、約 11 分鐘、2.72 美元 | 0.28 改成 `--reasoning-effort low` 與 80 回合，能跑完但仍會逐檔查 | 提示第一行說「資料都在訊息裡，不要讀檔或執行指令」：調查實測 1 回合、0 次工具、0.10 到 0.21 美元。**本次已做（I3）** | 高 |
 | P4 | gemini 無法當審查者 | 3 次失敗：缺 `GEMINI_API_KEY`（exit 41）、cmd.exe EOF、只回一個 `}` | 未修；0.28 已寫明未驗證 | 主人決定要不要設 API 金鑰或登入；之前範本維持「最佳猜測」 | 低 |
@@ -28,7 +28,7 @@
 | P10 | 真機檢查做不完 | 0.26：測試機的 Claude Code CLI 沒登入，審查者、反駁者、調查者都沒實跑；0.25 的問答元件回覆也沒看過 | 未做 | 主人登入後一次補跑；列在 ROADMAP「0.26 real-run checks」 | 中 |
 | P11 | 發布流程出錯 | 經驗：tag 早於 CI 綠燈（已升為規則）、release record 早於合併紀錄、修正後沒再審就發布、合併後超過大小限制 | 有規則與 `crew release check` | 把 `record-after-main`、`re-review-after-fix` 兩條升為規則（要主人同意） | 低 |
 | P12 | 改技能檔沒跑到所有讀那個檔的測試 | 經驗 `skill-edit-runs-content-test`、`skill-line-limit-two-tests`，兩次退回 | 有經驗未升格 | 任務書範本加一行：改 SKILL.md 要列出 `grep -l SKILL.md test/` 找到的所有測試 | 低 |
-| P13 | PR #1（審查者預設改 Codex）卡在 reviewing 一個月 | 任務 `t-20261107-3ddk`：第 2 輪 4 個 minor 發現都成立，沒有退回也沒有結案 | 等決定 | 主人決定要不要這個預設（見「建議主人決定」第 3 點） | 中 |
+| P13 | PR #1（審查者預設改 Codex）卡在 reviewing 一個月 | 任務 `t-20261107-3ddk`：第 2 輪 4 個 minor 發現都成立，沒有退回也沒有結案 | **主人已核准，第二輪已在本機合進 rc/0.21（c6aa3d4）；GitHub 上的 PR 要等 push 後才會關** | — | 中 |
 | P14 | 兩個「工作階段在回合中結束」的待辦 | `needs.json` #1、#2，2026-11-29 | 等主人確認 | 看過就 `crew need done` | 低 |
 | P15 | board 偶爾被直接殺掉 | ROADMAP Known issues；原因未查明 | 有 autostart 當 workaround | 維持現狀，等下一次有 `alive` 時間可以對 | 低 |
 
@@ -37,9 +37,9 @@
 | # | 影片的做法 | Crewgate 現況 | 判定 | 本次處理 |
 |---|---|---|---|---|
 | 1 | 唯一大腦：只有一個協調者拆任務、驗收 | 技能寫明統籌不實作；hook 擋統籌改程式碼（`limits.orchestrator_edit`）；子代理的工具清單沒有 Agent 工具。但子代理可以透過 Bash 跑 `crew task create/accept`、`crew gate answer` | 部分有 | **I1**：用 hook 擋 |
-| 2 | 獨立的模型排班表，換代只改一張表 | `.claude/crew.json` 的 `roles`（每個角色的 engine、model、agent、fallback）就是這張表；引擎的指令定義在全域 `engines`。缺點：表分在兩個檔，沒有一個指令能一眼看到「誰做什麼」 | 部分有 | 計劃 D2：`crew roles`（唯讀）印出合併後的排班表與每個引擎的狀態 |
-| 3 | 依額度調度：低於門檻改派；協調者冷卻時代理接手 | 只有失敗後退回：審查者或反駁者的外部引擎出錯、逾時、沒有 JSON 時改用 Claude（`roles.*.fallback`）。不知道剩餘額度；沒有代理協調者 | 部分有（只有失敗後） | 計劃 D3。代理協調者不做（理由見下） |
-| 4 | 記偏好：同類任務手動換兩次模型就寫進長期偏好 | 沒有。經驗（lessons）機制是「同一個 key 出現 3 天就建議升格」，形式接近 | 沒有 | 計劃 D6：只提議，不自動寫 |
+| 2 | 獨立的模型排班表，換代只改一張表 | `.claude/crew.json` 的 `roles`（每個角色的 engine、model、agent、fallback）就是這張表；引擎的指令定義在全域 `engines`。缺點：表分在兩個檔，沒有一個指令能一眼看到「誰做什麼」 | 部分有 | **第二輪已做**：單一排班表（全域 `roles`）＋ `crew roles` |
+| 3 | 依額度調度：低於門檻改派；協調者冷卻時代理接手 | 只有失敗後退回：審查者或反駁者的外部引擎出錯、逾時、沒有 JSON 時改用 Claude（`roles.*.fallback`）。不知道剩餘額度；沒有代理協調者 | 部分有（只有失敗後） | **第二輪已做（D3）**：額度錯誤→冷卻到重置時間、改派排班表下一家。代理協調者不做（理由見下） |
+| 4 | 記偏好：同類任務手動換兩次模型就寫進長期偏好 | 沒有。經驗（lessons）機制是「同一個 key 出現 3 天就建議升格」，形式接近 | 沒有 | **第二輪已做（D6）**：只提議，主人原話確認才寫 |
 | 5 | 權限用程式鎖：執行者沒有派工入口；協調者不能私自停用隊友 | 有一部分：審查者不能改工作樹、不能以名稱殺行程（hook）；閘門回答要使用者的回合（`gates.require_user_turn`）。執行者能跑派工指令；統籌可以直接改 `.claude/crew.json` 的 `roles`（在 `orchestrator_edit_allow` 內），改了沒有紀錄 | 部分有 | **I1** 做了前半；後半是計劃 D7 |
 | 6 | 中大型任務先寫分派判斷，不派要寫理由 | 統籌不實作是硬規定，例外只有「退回兩次後接手」，而且會記成 takeover 經驗；小修改也必須是 crew 任務；`--outside-plan` 要寫理由 | 已有（更嚴） | 不做 |
 | 7 | 跨廠驗收：做事的不能自己打分，交給另一家 | 審查者、反駁者都是獨立子代理，看不到 worker 的報告；`roles.reviewer.engine` 可以設成 codex 或 grok。但預設全是 Claude，等於同一家審同一家 | 部分有 | 不改預設（PR #1 待決定）；計劃 D8：`crew doctor` 標出「worker 和審查者是同一個引擎」 |
@@ -60,12 +60,12 @@
 
 | 項目 | 內容 | 為什麼這次不做 |
 |---|---|---|
-| D1 | 留下行程的歸屬：只報 worker 自己的子行程（Windows 用 session 的 Job Object 或父行程鏈，POSIX 用行程群組），歸屬不明的另列，不算警告 | 要改 `subagent-stop` 與 `leftovers.js` 的偵測方式，還要在真機上量，不是一次能驗完的範圍 |
-| D2 | `crew roles`：一張表列出每個角色的引擎、模型、agent、退回方式，以及引擎指令在不在、版本、登入狀態（沿用 `crew doctor` 的偵測） | 要先等主人確認排班表要不要放在一處（見決定 1） |
-| D3 | 額度調度：外部引擎失敗原因是額度或速率限制（`usage limit`、`rate limit`、`quota`、HTTP 429）時，把該引擎標成「冷卻」N 分鐘，期間同角色直接用 fallback，不必每次等它失敗；狀態寫在 `~/.crewgate`，`crew doctor` 顯示。剩餘百分比各家 CLI 沒有穩定可讀的介面，所以只能從失敗訊息判斷，做不到影片的「低於 30% 就改派」 | 門檻與冷卻時間要主人決定；也需要實際的額度錯誤訊息樣本（目前只有測試裡假的 `usage limit`） |
+| D1 ✅ 第二輪完成 | 留下行程的歸屬：只報 worker 自己的子行程（Windows 用 session 的 Job Object 或父行程鏈，POSIX 用行程群組），歸屬不明的另列，不算警告 | 要改 `subagent-stop` 與 `leftovers.js` 的偵測方式，還要在真機上量，不是一次能驗完的範圍 |
+| D2 ✅ 第二輪完成（版本、登入狀態沒做） | `crew roles`：一張表列出每個角色的引擎、模型、agent、退回方式，以及引擎指令在不在、版本、登入狀態（沿用 `crew doctor` 的偵測） | 要先等主人確認排班表要不要放在一處（見決定 1） |
+| D3 ✅ 第二輪完成 | 額度調度：外部引擎失敗原因是額度或速率限制（`usage limit`、`rate limit`、`quota`、HTTP 429）時，把該引擎標成「冷卻」N 分鐘，期間同角色直接用 fallback，不必每次等它失敗；狀態寫在 `~/.crewgate`，`crew doctor` 顯示。剩餘百分比各家 CLI 沒有穩定可讀的介面，所以只能從失敗訊息判斷，做不到影片的「低於 30% 就改派」 | 門檻與冷卻時間要主人決定；也需要實際的額度錯誤訊息樣本（目前只有測試裡假的 `usage limit`） |
 | D4 | 調查者和 worker 存報告被拒時的退路：最後訊息就是報告，統籌用一個指令存 | 要動 task 指令與兩個 agent 檔，順便要做壓力測試 |
 | D5 | 把兩條機械性的經驗改成 hook：從標準輸入餵腳本給直譯器（沒有 `timeout`）、worker 的 `git stash` | 小，但和 I1 改同一個檔，分開一個任務審查比較清楚 |
-| D6 | 記偏好：同一個角色連續兩次用 `--engine` 換掉排班表上的引擎，`crew review run` 印一行建議 `roles.<角色>.engine=<引擎>`，並記成一則經驗；不自動改設定 | 自動改排班表會跟 D7 衝突（等於讓模型改自己的排班），要主人決定要不要自動 |
+| D6 ✅ 第二輪完成（門檻改為連續 3 次，只提議） | 記偏好：同一個角色連續兩次用 `--engine` 換掉排班表上的引擎，`crew review run` 印一行建議 `roles.<角色>.engine=<引擎>`，並記成一則經驗；不自動改設定 | 自動改排班表會跟 D7 衝突（等於讓模型改自己的排班），要主人決定要不要自動 |
 | D7 | 排班表變更要看得到：`roles.*` 的 engine、model、fallback 變了，就記 `config.changed`（同 `plan-settings.js` 對 `plan.*` 的做法），下一次 session 開頭和 board 的專案頁顯示「排班表被改了：reviewer codex → claude」 | 要擴充 `plan-settings.js` 與 board API，另開任務 |
 | D8 | `crew doctor` 標出 worker 和審查者是同一個引擎（「自己審自己」），只提醒 | 預設就是全 Claude，提醒會一直出現；要先決定 PR #1 |
 
@@ -91,3 +91,22 @@
 4. 記偏好（D6）：只提議（建議），還是連續兩次就自動寫進排班表。
 5. gemini：要不要設 API 金鑰或登入讓它能當審查者；不設的話，範本保持「未驗證」。
 6. 兩條經驗要不要升為規則：`record-after-main`、`re-review-after-fix`（發布流程）。
+
+## 第二輪（2026-12-08）
+
+主人對第一輪的決定：合併第一輪、PR #1 核准合併、D1 修警告、排班表合成一張、額度冷卻改派、記偏好只提議。Gemini 金鑰先不設，排班表裡 Gemini 保持未啟用。
+
+| 項目 | commit | 做了什麼 | 測試（新測試都做了控制組：拿掉產品碼改動會失敗） |
+|---|---|---|---|
+| 合併第一輪 | ac1ba16 | `feat/team-roles-hardening` 以 `--no-ff` 在本機合進 `rc/0.21` | 完整測試通過 |
+| PR #1 | cbea4cc、c6aa3d4 | 與 `rc/0.21` 有 15 個衝突，在 `merge/pr1-codex-review` 解完後合進 `rc/0.21`；沒有 push，所以 GitHub 上的 PR 還開著 | 1376 個，1371 過、0 失敗、5 略過 |
+| D1 殘留行程警告 | cad4cbb、ca0364b | 每個 worker 執行 shell 指令的起訖時間按 agent 記下，殘留行程用建立時間對回是誰的指令造成；別的 worker 或統籌造成的不再警告，兩邊同時在跑的列為「不明」 | `hooks-leftovers-owner`（9 個），控制組 7 個失敗 |
+| 單一排班表 | 2492a25 | 全域設定的 `roles` 是唯一的表（引擎或依序的 `engines`、模型、agent、退回方式）；專案的 `roles` 只覆寫個別欄位；讀取點都改讀 `roster.engineOf`；新增唯讀 `crew roles` | `roster`（7 個），控制組 4 個失敗 |
+| 額度冷卻改派 | d933cc3 | 引擎失敗且訊息是用量／額度／速率限制時，冷卻到訊息裡寫的重置時間（讀不到就 30 分鐘），同一個指令內改問排班表下一家；冷卻中略過，時間過了自動恢復；全部冷卻才退回 Claude | `engine-cooldown`（7 個，連跑 3 次都過），控制組 2 個失敗 |
+| 記偏好只提議 | dc5af66 | 同一角色連續 3 次用 `--engine` 換成同一家，就印一則白話提議（執行輸出、`crew roles`、session 開頭）；只有 `crew roles accept ... --quote "<主人原話>"` 而且原話在主人這一回合的訊息裡，才寫進排班表 | `role-prefs`（5 個，連跑 3 次都過），控制組 4 個失敗 |
+
+都在 `feat/team-roles-round2`（從合併後的 `rc/0.21` 開），沒有 push，也沒有合併。
+
+還沒做：D4、D5、D7、D8；`crew roles` 不顯示引擎版本與登入狀態；冷卻只看失敗訊息，讀不到剩餘額度；記偏好只看 `--engine` 類參數，主人直接改設定檔不算。
+
+第二輪完整測試（`npm test`，Node 24.9，Windows）：1404 個測試，1399 通過、0 失敗、5 略過，約 6 分 5 秒。第一次跑有 1 個失敗：快速路徑測試沒把 D1 新增的 `shellwin.js`（只用內建模組）列進允許清單，已在 ca0364b 修正。

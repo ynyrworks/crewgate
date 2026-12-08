@@ -12,22 +12,37 @@ const { execFileSync } = require('child_process');
 const MAX_PROGRAMS = 10;
 const MAX_PIDS = 3000;
 
-const PS_CMD = 'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name | % { "$($_.ProcessId),$($_.ParentProcessId),$($_.Name)" }';
+// pid,ppid,created (Unix ms, 0 when unknown),name. The creation time tells which worker's command started a process (attribute()).
+const PS_CMD = 'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate | % { $c = 0; if ($_.CreationDate) { $c = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; "$($_.ProcessId),$($_.ParentProcessId),$c,$($_.Name)" }';
 
-// "pid,ppid,name" lines (Windows)
+// "pid,ppid,created,name" lines (Windows); the older "pid,ppid,name" shape is still read (no created then)
 function parseWin(out) {
   const rows = [];
   for (const line of String(out).split(/\r?\n/)) {
-    const m = /^(\d+),(\d+),(.+)$/.exec(line.trim());
+    const t = line.trim();
+    const n = /^(\d+),(\d+),(\d+),(.+)$/.exec(t);
+    if (n) { rows.push({ pid: Number(n[1]), ppid: Number(n[2]), name: n[4].trim(), ...(Number(n[3]) > 0 ? { created: Number(n[3]) } : {}) }); continue; }
+    const m = /^(\d+),(\d+),(.+)$/.exec(t);
     if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[3].trim() });
   }
   return rows;
 }
 
-// `ps -A -o pid=,ppid=,comm=` lines (POSIX); the name is the program's base name
-function parsePosix(out) {
+// ps etime "[[dd-]hh:]mm:ss" -> seconds, or null
+function etimeSeconds(v) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(String(v));
+  if (!m) return null;
+  return (Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+}
+
+// `ps -A -o pid=,ppid=,etime=,comm=` lines (POSIX); the name is the program's base name. created is now - etime (1 s steps).
+// The older `pid ppid comm` shape is still read (no created then).
+function parsePosix(out, now = Date.now()) {
   const rows = [];
   for (const line of String(out).split('\n')) {
+    const e = /^\s*(\d+)\s+(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+)$/.exec(line);
+    const secs = e ? etimeSeconds(e[3]) : null;
+    if (e && secs !== null) { rows.push({ pid: Number(e[1]), ppid: Number(e[2]), name: path.basename(e[4].trim()), created: now - secs * 1000 }); continue; }
     const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
     if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), name: path.basename(m[3].trim()) });
   }
@@ -43,7 +58,7 @@ function list(deps = {}, timeoutMs = 3000) {
       const rows = parseWin(out);
       return rows.length ? rows : null;
     }
-    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 16 << 20 });
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,etime=,comm='], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 16 << 20 });
     const rows = parsePosix(out);
     return rows.length ? rows : null;
   } catch { return null; }
@@ -98,7 +113,7 @@ const norm = (name) => String(name).toLowerCase().replace(/.exe$/, '');
 // descendants), or a pid in another running worker's dispatch-time set (`otherSets`).
 // Each result is `clear` (it or a new ancestor lost its parent: it outlived what started it) or not (a live descendant
 // of Claude Code that is not a shell). `clearOnly` keeps just the clear ones.
-function find(rows, { before = [], claudePid, selfPid = process.pid, excludeRoots = [], otherSets = [], clearOnly = false }) {
+function find(rows, { before = [], claudePid, selfPid = process.pid, excludeRoots = [], otherSets = [], clearOnly = false, keepShells = false }) {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const old = new Set(before);
   for (const s of otherSets) for (const p of s || []) old.add(p);
@@ -128,13 +143,47 @@ function find(rows, { before = [], claudePid, selfPid = process.pid, excludeRoot
     const c = chain(r);
     if (c.excluded) continue;
     if (!c.underClaude && !c.orphan) continue;
-    if (!c.orphan && (clearOnly || SHELLS.has(norm(r.name)))) { unclear++; continue; }
+    if (!c.orphan && (clearOnly || (!keepShells && SHELLS.has(norm(r.name))))) { unclear++; continue; }
     pids.push(r.pid);
     const n = String(r.name).slice(0, 40);
     programs[n] = (programs[n] || 0) + 1;
   }
   const top = Object.entries(programs).sort((a, b) => b[1] - a[1]).slice(0, MAX_PROGRAMS);
   return { pids, programs: Object.fromEntries(top), unclear };
+}
+
+// Pure. Which agent's shell command made each found process. The process that counts is the topmost new ancestor still
+// alive (a command's shell, or the process itself when its parent is gone): the one a command started. Its creation time is
+// matched against the shell-call windows (shellwin.js). A window counts from START_SLACK_MS before its PreToolUse to
+// END_SLACK_MS after its PostToolUse.
+// -> { mine: [pid], others: n, unclear: n } or null when it cannot tell (no window of this agent, or a time is missing).
+const START_SLACK_MS = 500;
+const END_SLACK_MS = 1000;
+function attribute(rows, pids, { before = [], claudePid, windows, agent }) {
+  if (!Array.isArray(windows) || !agent || !windows.some((w) => w.agent === agent)) return null;
+  const byPid = new Map(rows.map((r) => [r.pid, r]));
+  const old = new Set(before);
+  const top = (r) => {
+    const seen = new Set();
+    let cur = r;
+    for (;;) {
+      seen.add(cur.pid);
+      const up = byPid.get(cur.ppid);
+      if (!up || up.pid === claudePid || old.has(up.pid) || seen.has(up.pid)) return cur;
+      cur = up;
+    }
+  };
+  const out = { mine: [], others: 0, unclear: 0 };
+  for (const pid of pids) {
+    const r = byPid.get(pid);
+    const c = r ? top(r).created : undefined;
+    if (!Number.isFinite(c)) return null;
+    const owners = new Set(windows.filter((w) => c >= w.start - START_SLACK_MS && c <= w.end + END_SLACK_MS).map((w) => w.agent));
+    if (!owners.has(agent)) out.others++;
+    else if (owners.size > 1) out.unclear++;
+    else out.mine.push(pid);
+  }
+  return out;
 }
 
 function readPid(file) {
@@ -174,10 +223,24 @@ function check(projectId, rec, others, deps = {}) {
     const since = Number(rec.snap.ts) || Number(rec.ts) || 0;
     // hint: the caller saw other activity (a running subagent, a background run in which the orchestrator keeps working)
     const shared = deps.sharedHint === true || others.some((o) => !o.stopped || (Number(o.ts) || 0) >= since || (Number(o.stopped_at) || 0) >= since);
-    const r = find(rows, {
-      before: rec.snap.pids, claudePid, selfPid: deps.selfPid || process.pid, clearOnly: shared,
+    const base = {
+      before: rec.snap.pids, claudePid, selfPid: deps.selfPid || process.pid,
       excludeRoots: knownRoots(projectId, claudePid, deps), otherSets: running.filter((o) => Array.isArray(o.snap.pids)).map((o) => o.snap.pids),
-    });
+    };
+    // Attributed: every candidate (shells too, and also when others ran) is judged by which agent's command made it.
+    const windows = deps.windows !== undefined ? deps.windows : (deps.agentId ? require('./shellwin').windows(claudePid) : null);
+    const all = find(rows, { ...base, clearOnly: false, keepShells: true });
+    const att = attribute(rows, all.pids, { before: base.before, claudePid, windows, agent: deps.agentId });
+    if (att) {
+      const progs = {};
+      for (const pid of att.mine) { const n = String((rows.find((x) => x.pid === pid) || {}).name).slice(0, 40); progs[n] = (progs[n] || 0) + 1; }
+      const topProgs = Object.fromEntries(Object.entries(progs).sort((a, b) => b[1] - a[1]).slice(0, MAX_PROGRAMS));
+      return {
+        count: att.mine.length, programs: topProgs, shared, attributed: true, others: att.others, ...(att.unclear ? { unclear: att.unclear } : {}),
+        ms: Date.now() - t0, ...(deps.withPids ? { pids: att.mine } : {}),
+      };
+    }
+    const r = find(rows, { ...base, clearOnly: shared });
     return { count: r.pids.length, programs: r.programs, shared, ...(shared && r.unclear ? { unclear: r.unclear } : {}), ms: Date.now() - t0, ...(deps.withPids ? { pids: r.pids } : {}) };
   } catch { return null; }
 }
@@ -188,4 +251,4 @@ function budgetLeft(event) {
   return guard - process.uptime() * 1000;
 }
 
-module.exports = { budgetLeft, timeoutFor, list, snapshot, find, check, parseWin, parsePosix, knownRoots };
+module.exports = { budgetLeft, timeoutFor, list, snapshot, find, attribute, check, parseWin, parsePosix, etimeSeconds, knownRoots };

@@ -17,6 +17,7 @@ Committed with the project. Created by `crew init`.
 | `roles` | object | `{"orchestrator":{"engine":"claude","model":"inherit"},"worker":{"engine":"claude","model":"sonnet","agent":"crew-worker"},"reviewer":{"engine":"claude","model":"sonnet","agent":"crew-reviewer"},"refuter":{"engine":"claude","model":"sonnet","agent":"crew-refuter"}}` | Role map; add your own roles next to the built-in ones. | 角色對照表；可在內建角色之外自行新增。 |
 | `roles.*` | object |  | One role. | 單一角色。 |
 | `roles.*.engine` | string |  | "claude" or the name of an engine defined in the global config (engines are never read from this file). Left out for reviewer and refuter: "codex" when the global config defines a codex engine whose command is found, otherwise "claude". | "claude" 或全域設定中定義的引擎名稱（引擎定義不會從此檔讀取）。reviewer 與 refuter 沒寫時：全域設定有定義且找得到指令的 codex 引擎就用 "codex"，否則用 "claude"。 |
+| `roles.*.engines` | array of string |  | Ordered engines for this role, overriding the roster in the global config for this project: the first is used, the next ones stand in while an engine cools down after a usage or rate limit. Each is "claude" or a global engine name. | 此角色依序使用的引擎，只在本專案覆寫全域設定裡的排班表：用第一個，某個引擎因用量或速率限制冷卻時改用下一個。每個都是 "claude" 或全域引擎名稱。 |
 | `roles.*.fallback` | string; one of `claude`, `none` |  | What a reviewer or refuter does when its external engine fails (error, timeout, no usable JSON): claude (use the Claude subagent instead, the default) or none (stop with the error). | 審查者或反駁者的外部引擎失敗（錯誤、逾時、沒有可用的 JSON）時的處理：claude（改用 Claude 子代理，預設）或 none（直接報錯停止）。 |
 | `roles.*.model` | string |  | inherit, opus, sonnet, haiku or a full model id. | inherit、opus、sonnet、haiku 或完整模型 ID。 |
 | `roles.*.agent` | string |  | Agent name used for this role. | 此角色使用的 agent 名稱。 |
@@ -92,6 +93,13 @@ Per user (override the folder with `CREWGATE_HOME`). Not part of any repository.
 | `prices.*.output` | number; min 0 |  | Output price. | 輸出單價。 |
 | `prices.*.cache_write` | number; min 0 |  | Cache write price. | 快取寫入單價。 |
 | `prices.*.cache_read` | number; min 0 |  | Cache read price. | 快取讀取單價。 |
+| `roles` | object |  | The roster: which engine, model and agent each role uses, for every project. A project's own roles in .claude/crew.json override single fields. `crew roles` shows the result. | 排班表：每個角色用哪個引擎、模型與 agent，所有專案共用。專案在 .claude/crew.json 的 roles 只覆寫個別欄位。`crew roles` 會顯示合併後的結果。 |
+| `roles.*` | object |  | One role (orchestrator, worker, reviewer, refuter, or your own). | 單一角色（orchestrator、worker、reviewer、refuter 或自訂）。 |
+| `roles.*.engine` | string |  | "claude" or the name of an engine defined under engines. | "claude" 或 engines 底下定義的引擎名稱。 |
+| `roles.*.engines` | array of string |  | Ordered engines: the first is used; the next ones stand in while an engine cools down after a usage or rate limit. Overrides engine. | 依序使用的引擎：用第一個；某個引擎因用量或速率限制冷卻時改用下一個。設了就取代 engine。 |
+| `roles.*.model` | string |  | inherit, opus, sonnet, haiku or a full model id. | inherit、opus、sonnet、haiku 或完整模型 ID。 |
+| `roles.*.agent` | string |  | Agent name used for this role. | 此角色使用的 agent 名稱。 |
+| `roles.*.fallback` | string; one of `claude`, `none` |  | When the role's external engines fail: claude (use the Claude subagent) or none (stop with the error). | 角色的外部引擎都失敗時：claude（改用 Claude 子代理）或 none（報錯停止）。 |
 | `engines` | object | `{"codex":{"command":"codex","args":["exec","-s","read-only","--skip-git-repo-check","-"],"worker":{"args":["exec","-C","{cwd}","--sandbox","workspace-write","--skip-git-repo-check","--output-schema","{schema_file}","-o","{result_file}","{model_args}","Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for."],"model_args":["-m","{model}"],"prompt":"file","result":"file"}}}` | External review engines (for example a Codex CLI reviewer). Defined only here, never in a project: a project can only name an engine in roles.*.engine. | 外部審查引擎（例如 Codex CLI）。只能定義在這裡，專案設定無法定義；專案只能在 roles.*.engine 以名稱引用。 |
 | `engines.*` | object |  | One engine. | 單一引擎。 |
 | `engines.*.command` | string |  | Executable to run (resolved through PATH; on Windows .cmd and .bat files work too). | 要執行的程式（依 PATH 尋找；Windows 也支援 .cmd 與 .bat）。 |

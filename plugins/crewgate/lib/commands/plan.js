@@ -107,7 +107,8 @@ function reviewRun(argv, ctx) {
   plans.checkSlug(a.slug);
   const cfg = ctx.config().config;
   if (sub === 'run') {
-    const engine = a.engine || ((cfg.roles || {}).reviewer || {}).engine || 'claude';
+    const engine = a.engine || require('../core/roster').engineOf(cfg, 'reviewer');
+    require('./review').noteOverride(ctx, cfg, 'reviewer', a.engine, proj.id);
     if (engine !== 'claude') eng.check(engine);
     const r = pr.start(root, proj.id, cfg, a.slug, { node: a.node, force: !!a.force });
     let fallback = null;
@@ -115,22 +116,25 @@ function reviewRun(argv, ctx) {
       const dir = pr.dirOf(proj.id, a.slug);
       const packet = fs.readFileSync(r.packet_path, 'utf8');
       const max = pr.limits(cfg).max_proposals_per_round * 2;
-      const res = eng.run({
-        cwd: proj.path, name: engine, input: pr.engineReviewerPrompt({ slug: a.slug, round: r.round, packet, scope: r.scope, max }),
+      const res = eng.runChain({
+        cfg, role: 'reviewer', projectId: proj.id, explicit: a.engine, scope: 'plan', round: r.round,
+        cwd: proj.path, input: pr.engineReviewerPrompt({ slug: a.slug, round: r.round, packet, scope: r.scope, max }),
         engineTxt: pr.roundFile(dir, r.round, 'engine.txt'),
       });
-      if (!res.fail) {
+      if (res.list) {
         const saved = pr.submit(proj.id, a.slug, { kind: 'findings', round: r.round, list: res.list });
-        ctx.emit({ ...r, engine, count: saved.count, raw_path: saved.file, prompt: undefined }, [
-          ctx.t('wf.review.engineDone', { name: engine, n: saved.count, path: saved.file }),
+        ctx.emit({ ...r, engine: res.engine, count: saved.count, raw_path: saved.file, prompt: undefined, ...(res.cooled.length ? { cooled: res.cooled } : {}) }, [
+          ...eng.cooledLines(ctx.t, res.cooled),
+          ctx.t('wf.review.engineDone', { name: res.engine, n: saved.count, path: saved.file }),
           ctx.t('plan.review.thenFilter', { slug: a.slug }),
         ]);
         return 0;
       }
-      fallback = eng.onFail(proj.id, cfg, { role: 'reviewer', name: engine, fail: res.fail, round: r.round, scope: 'plan' });
+      fallback = eng.onFail(proj.id, cfg, { role: 'reviewer', name: res.engine, fail: res.fail || { key: 'wf.review.engineFailed', vars: { name: engine }, reason: 'roster' }, round: r.round, scope: 'plan' });
+      if (res.cooled.length) fallback.cooled = res.cooled;
     }
     ctx.emit(fallback ? { ...r, engine, fallback } : r, [
-      ...(fallback ? [ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason })] : []),
+      ...(fallback ? [ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }), ...eng.cooledLines(ctx.t, fallback.cooled)] : []),
       ctx.t('plan.review.dispatch', { agent: r.subagent_type, model: r.model, round: r.round, slug: a.slug }),
       ctx.t('plan.review.rawAt', { path: r.raw_path }),
       '--- prompt ---', r.prompt, '--- end ---',
@@ -151,22 +155,24 @@ function reviewRun(argv, ctx) {
     for (const d of r.dropped.filter((x) => x.reason !== 'duplicate')) L.push(ctx.t('plan.review.droppedEntry', { id: (d.finding && d.finding.id) || '?', reason: d.reason, detail: d.detail }));
     for (const f of r.kept) L.push(`  ${brief(f)}`);
     let fallback = null;
-    const engine = ((cfg.roles || {}).refuter || {}).engine || 'claude';
+    const engine = require('../core/roster').engineOf(cfg, 'refuter');
     if (r.refuter && engine !== 'claude') {
       const dir = pr.dirOf(proj.id, a.slug);
       const packet = fs.readFileSync(pr.roundFile(dir, r.round, 'packet.md'), 'utf8');
-      const res = eng.run({
-        cwd: proj.path, name: engine, input: pr.engineRefuterPrompt({ slug: a.slug, round: r.round, packet, kept: r.kept }),
+      const res = eng.runChain({
+        cfg, role: 'refuter', projectId: proj.id, scope: 'plan', round: r.round,
+        cwd: proj.path, input: pr.engineRefuterPrompt({ slug: a.slug, round: r.round, packet, kept: r.kept }),
         engineTxt: pr.roundFile(dir, r.round, 'engine.txt'),
       });
-      if (!res.fail) {
+      if (res.list) {
+        L.push(...eng.cooledLines(ctx.t, res.cooled));
         const saved = pr.submit(proj.id, a.slug, { kind: 'refutations', round: r.round, list: res.list });
-        L.push(ctx.t('wf.review.engineRefDone', { name: engine, n: saved.count, path: saved.file }), ctx.t('plan.review.thenFinalize', { slug: a.slug }));
-        ctx.emit({ round: r.round, total: r.total, kept: r.kept, dropped: r.dropped, refuter: { engine, count: saved.count, refutations_path: saved.file } }, L);
+        L.push(ctx.t('wf.review.engineRefDone', { name: res.engine, n: saved.count, path: saved.file }), ctx.t('plan.review.thenFinalize', { slug: a.slug }));
+        ctx.emit({ round: r.round, total: r.total, kept: r.kept, dropped: r.dropped, refuter: { engine: res.engine, count: saved.count, refutations_path: saved.file } }, L);
         return 0;
       }
-      fallback = eng.onFail(proj.id, cfg, { role: 'refuter', name: engine, fail: res.fail, round: r.round, scope: 'plan' });
-      L.push(ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }));
+      fallback = eng.onFail(proj.id, cfg, { role: 'refuter', name: res.engine, fail: res.fail || { key: 'wf.review.engineFailed', vars: { name: engine }, reason: 'roster' }, round: r.round, scope: 'plan' });
+      L.push(ctx.t('wf.review.engineFallback', { name: fallback.engine, reason: fallback.reason }), ...eng.cooledLines(ctx.t, res.cooled));
     }
     if (r.refuter) L.push(ctx.t('wf.review.refuteNext', { agent: r.refuter.subagent_type, model: r.refuter.model }), '--- prompt ---', r.refuter.prompt, '--- end ---');
     else L.push(ctx.t('plan.review.nothingToRefute', { slug: a.slug }));
