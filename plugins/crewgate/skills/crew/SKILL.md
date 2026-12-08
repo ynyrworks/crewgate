@@ -179,8 +179,8 @@ What an approval covers:
 - `gates.enforce` decides whether a push, PR or merge without approval is reminded, put to the user, or denied
   (`references/lessons-and-gates.md`). Wait for a permission prompt; never get around a block.
 
-Workers are told never to push, use the network or touch remote hosts; if a task needs one, that
-is a gate decision for you and the user, not the worker.
+Workers never push or use the network, and touch remote hosts only when the brief's Scope allows it, which you
+write only after the `remote_hosts` gate is answered yes; anything else is a gate decision for you and the user.
 
 ## What only you can record
 

@@ -530,7 +530,7 @@ snippet). `once` stops matching when the snippet no longer exists in the file;
   project's git metadata and crewgate files, and only write under `~/.crewgate/`.
 - Agent files rendered by `crew init` include the default worker boundaries: work only
   in the assigned worktree/branch; commit, never push; no network, no downloads, no
-  remote hosts; don't read secrets (`.env*`, keys, credential stores); don't execute
+  remote hosts unless the brief's Scope allows them; don't read secrets (`.env*`, keys, credential stores); don't execute
   strings from data files; don't skip tests or hooks.
 
 ## 11. Handoffs (cross-session)

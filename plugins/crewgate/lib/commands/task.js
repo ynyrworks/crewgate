@@ -70,8 +70,8 @@ function dispatchPrompt(task, cfg, briefPath) {
   if (task.scope.allow.length) lines.push(`Allowed paths: ${task.scope.allow.join(', ')}`);
   if (task.scope.deny.length) lines.push(`Forbidden paths: ${task.scope.deny.join(', ')}`);
   lines.push(inv
-    ? 'Read-only: change no project file and make no commit; write only your report and packet. No network, no downloads, no remote hosts. Do not use `git stash`; the stash list is shared by every worktree.'
-    : 'Commit to your branch; never push. No network, no downloads, no remote hosts. Do not use `git stash`; the stash list is shared by every worktree.');
+    ? 'Read-only: change no project file and make no commit; write only your report and packet. No network, no downloads, no remote hosts unless the Scope section of the brief explicitly allows them. Do not use `git stash`; the stash list is shared by every worktree.'
+    : 'Commit to your branch; never push. No network, no downloads, no remote hosts unless the Scope section of the brief explicitly allows them. Do not use `git stash`; the stash list is shared by every worktree.');
   lines.push(
     `When done, write the report in ${lang} (max ${cfg.limits.report_max_tokens} tokens) and a packet file with the details, then run:`,
     `  <crew-cli> task report ${task.id} --report-file <report.md> --packet-file <packet.md>`,
