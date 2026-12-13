@@ -132,7 +132,7 @@ function run(payload) {
   if (task.state === 'dispatched' && (!found.rec || found.rec.worker)) {
     try {
       task = tasks.transition(h.pid, found.id, 'returned', {
-        src: 'hook', session: h.sid, agent: agentId || undefined, note: 'subagent stopped without a CLI report', data: { via: 'subagent-stop' },
+        src: 'hook', session: h.sid, agent: agentId || undefined, note: 'subagent stopped without a CLI report', workerFailed: true, data: { via: 'subagent-stop' },
       });
       noReport = true;
     } catch { return null; }

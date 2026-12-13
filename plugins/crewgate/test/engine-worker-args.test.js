@@ -39,7 +39,7 @@ function setup(engines) {
   const bin = h.tmpDir('crew-fakebin-');
   const script = u.writeFile(bin, 'fake-codex.js', FAKE);
   const log = path.join(bin, 'log.json');
-  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(script)}" %*\r\n`);
   else fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n${FAKE}\n`, { mode: 0o755 });
   setGlobal(engines);
   const wt = path.join(h.tmpDir('crew-wt-'), 'wt');
@@ -113,16 +113,20 @@ test('an engine without a worker definition is refused by task run before anythi
   assert.equal(u.crewJson(['task', 'show', s.task.id], s.repo).data.task.state, 'created');
 });
 
-test('a worker with prompt "stdin" or result "stdout" is refused by task run before anything starts', () => {
-  for (const worker of [{ args: ['exec'], prompt: 'stdin' }, { args: ['exec'], result: 'stdout' }]) {
-    const s = setup({ codex: { command: 'codex', args: [], worker } });
-    const r = s.run();
-    assert.equal(r.code, 1, r.err);
-    assert.match(r.err, /supports only prompt "file" and result "file"/);
-    assert.match(r.err, /engines\.codex\.worker/);
-    assert.ok(!fs.existsSync(s.log), 'the engine was not started');
-    assert.ok(!fs.existsSync(s.wt), 'no worktree was made');
-    assert.ok(!fs.existsSync(path.join(s.dir, 'worker-prompt.md')), 'no prompt file was written');
-    assert.equal(u.crewJson(['task', 'show', s.task.id], s.repo).data.task.state, 'created');
-  }
+test('bad effort placeholder is refused before a worker can start', () => {
+  assert.throws(() => enginedef.readWorker('x', { worker: { args: ['exec'], effort_args: ['{efort}'] } }), /efort/);
+});
+
+// This fake is on PATH only for the actual worker call.
+test('tiered Codex keeps the prompt last and passes model plus effort to the actual child', () => {
+  const s = setup({ codex: { command: 'codex', args: [] } });
+  config.saveGlobal({ tiers: { standard: { engines: ['codex'] } } });
+  const task = u.createTask(s.repo, { worktree: s.wt });
+  const run = h.crew(['task', 'run', task.id], s.repo, {
+    PATH: path.dirname(s.log) + path.delimiter + (process.env.PATH || process.env.Path),
+    FAKE_LOG: s.log,
+  });
+  assert.equal(run.code, 0, run.err);
+  assert.deepEqual(s.argv().slice(-5), ['-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=medium',
+    SENTENCE(path.join(paths.taskDir(s.pid, task.id), 'worker-prompt.md'))]);
 });

@@ -415,13 +415,47 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 引擎失敗（錯誤、用量上限、逾時、輸出裡沒有 JSON）時，crewgate 會印一行原因，改印 Claude 子代理的派工內容，並記錄 `review.engine_fallback` 事件。
 把 `roles.<角色>.fallback` 設成 `none` 則改為直接報錯停止（預設是 `claude`）。
 
+## 等級與自動升級
+
+把下列排班併入全域 `~/.crewgate/config.json` 即可啟用。省略 tiers 時，原有流程和 Codex 參數不變。只有啟用後建立的 worker 任務會分級，調查和審查仍照原設定。
+
+```json
+{
+  "tiers": {
+    "light":    { "engines": ["grok", "codex", "claude"] },
+    "standard": { "engines": ["codex", "claude"] },
+    "deep":     { "engines": ["claude", "codex"] },
+    "max":      { "engines": ["claude"] }
+  }
+}
+```
+
+| Tier | Codex | Grok | Claude |
+|---|---|---|---|
+| light | gpt-6-luna / low | grok-4.7-build-fast / low | haiku / low |
+| standard | gpt-6.2-sol / medium | grok-4.7 / low | sonnet / medium |
+| deep | gpt-6.3-astra / high | grok-4.7 / medium | opus / high |
+| max | gpt-6.3-astra / xhigh | grok-4.7 / high | opus / max |
+
+依計畫中這一步的大小執行 `crew task create --size small|medium|large`，依序對應 light、standard（預設）、deep。可用 `--tier light|standard|deep|max` 覆寫。未列的等級沿用 worker 排班。要調整單一模型，將 `engines.<名稱>.tiers.<等級>` 或 `claude_tiers.<等級>` 設成例如 `{"model":"sonnet","effort":"high"}`。可用模型依帳號而異。
+
+執行 `crew roles` 或 `crew doctor` 查看每級實際選用的引擎、模型和強度。指令不存在、只能審查或正在冷卻的引擎會跳過。需要 Claude 備援就把它列入排班。遇到額度限制時，僅在 worktree 乾淨且 HEAD 沒變時自動改派下一個外部引擎。有殘留修改請先檢查再重試。單次指定 `--engine` 會略過冷卻限制並固定引擎，`--model` 則覆寫該次模型。
+
+執行失敗、子代理停止卻沒交報告，或同級退回兩次，下次派工升一級，最高 max。額度和本機 Git 錯誤不升級，原接管上限仍有效。從 `task.tier_upgraded` 事件、看板或 `crew task show <id>` 查看原因。派工前用 `crew task show <id> --prompt --json` 重新確認。外部引擎用 `crew task run <id>`，Claude 則由統籌將提示和模型交給 Agent，在工具支援時傳入思考強度。Crewgate 無法強制 Agent 套用強度。
+
+## 加一個新的 AI 當 worker
+
+1. 用 `crew doctor` 偵測，再看 `crew init` 印的提議。確認後才執行 `crew init --add-engine grok`。若已有舊設定，依照列出的差異手動併入 worker 和 tiers。偵測不會啟用 worker。
+2. 用可丟棄的任務試跑 `crew task run <id> --engine grok`。Windows 的 Grok 1.0.92 只開放 Read、Edit、Write，編輯限目前目錄，沒有 shell，測試需另外跑。這是工具權限，無法保證作業系統層級隔離。AGY 1.5.28 即使開 `--sandbox` 仍能寫出目錄。Gemini 0.65.0 缺 GEMINI_API_KEY 時退出碼為 41，也沒有 thinking budget 旗標。這兩款的 worker 都未啟用。
+3. 自訂 CLI 時，在全域引擎項目加 `worker`。提示用 `prompt: "stdin"` 或傳入 `{prompt_file}`（預設檔案）。回報用 `result: "stdout"`，外層包裝可加 `result_path: "text"`，也可傳入 `{result_file}`（預設檔案）。JSON 報告需有 changes、tests、assumptions、realenv 四個非空字串。由 Crewgate 提交修改。`model_args: ["-m","{model}"]` 與 `effort_args: ["--effort","{effort}"]` 有值時才在 `{model_args}`、`{effort_args}` 展開，沒留位置則附加到末尾。Windows 需有 .cmd 或 .exe，只有 .ps1 不行。排班前先確認寫入範圍。
+
 ## 加一個新的 AI
 
 把 AI 加成審查員或反駁員，都不必改 Crewgate 的程式。分兩種情況。
 
-**Crewgate 已知的引擎（`codex`、`gemini`、`grok`）：三個步驟。**
+**Crewgate 已知的引擎（`codex`、`gemini`、`grok`、`agy`）：三個步驟。**
 
-1. 執行 `crew doctor`，看 Engine 那幾行，就知道這三個哪些已安裝。
+1. 執行 `crew doctor`，看 Engine 那幾行，就知道哪些已安裝。
 2. 執行 `crew init --add-engine <名稱>`。它會先顯示要加入的項目，再寫進全域設定的 `engines`。指令不在 `PATH` 時什麼都不寫；已有內容不同的同名項目時也不會覆蓋（兩份都印出來，保留你的）。`codex` 預設就有，不必加。
 3. 使用：`crew review run <任務> --engine <名稱>`，或在專案的 `.claude/crew.json` 把 `roles.reviewer.engine`（和 `roles.refuter.engine`）設成 `<名稱>`。
 
@@ -455,7 +489,7 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 
 支援與不支援：
 
-- 新的引擎只能當**審查員和反駁員**（`review run`、`review filter`、`plan review run`、`plan review filter`）。當**實作者**（`crew task run --engine <名稱>`）需要 `engines.<名稱>.worker` 定義，而目前只有 `codex` 有。
+- 要當實作者，需在全域引擎設定加入 `worker`。
 - 引擎只能定義在**全域**設定。專案 `.claude/crew.json` 裡的 `engines` 會被忽略並顯示警告，專案只能在 `roles.*.engine` 用名稱引用。原因：引擎定義等於允許執行一個指令，複製來的儲存庫不該能替自己授權。
 - 引擎失敗（錯誤、逾時、輸出裡沒有 JSON）時，Crewgate 會印出原因並改用 Claude 子代理，除非 `roles.<角色>.fallback` 是 `none`。
 

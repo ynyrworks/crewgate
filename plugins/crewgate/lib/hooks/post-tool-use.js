@@ -34,7 +34,7 @@ function onAgent(payload) {
   if (task.state === 'dispatched' && (!rec || rec.worker)) {
     try {
       task = tasks.transition(h.pid, id, 'returned', {
-        src: 'hook', session: h.sid, note: 'foreground worker finished without a CLI report', data: { via: 'post-tool-use' },
+        src: 'hook', session: h.sid, note: 'foreground worker finished without a CLI report', workerFailed: true, data: { via: 'post-tool-use' },
       });
       noReport = true;
     } catch { return null; }

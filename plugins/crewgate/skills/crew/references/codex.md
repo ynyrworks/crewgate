@@ -8,7 +8,7 @@ The same plugin works when the orchestrator is a Codex session. What differs:
   Ask the user to approve the `crew` commands (or to run Codex with a wider sandbox) before the first call.
 - **Workers.** Never spawn a Codex subagent to implement: subagents share your sandbox and cannot
   run `git commit` in a worktree. Create the task and brief as usual, then run
-  `crew task run <id> --engine codex [--timeout 1800] [--model M]`. It creates the worktree and
+  `crew task run <id> [--engine codex] [--timeout 1800] [--model M]`. Leave off the engine for tier routing. If the tier selects Claude, hand the task to a Claude session. It creates the worktree and
   branch when they are missing, starts the Codex CLI in the worktree, commits the result as the
   repository user with a `Co-Authored-By: Codex` trailer, files the report and moves the task to
   `returned`. The command blocks until Codex is done: run it in the background when you can. On bad

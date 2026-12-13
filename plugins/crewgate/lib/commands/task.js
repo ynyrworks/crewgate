@@ -22,12 +22,26 @@ const sess = require('../hooks/session');
 const release = require('../features/release');
 const worktrees = require('../features/worktrees');
 
+const tiers = require('../core/tiers');
+
+function routing(task, cfg) {
+  const row = tiers.resolve(cfg, task.tier);
+  return row ? { ...row, tier_reason: task.tier_reason } : {};
+}
+
+function dispatchLine(ctx, route, id) {
+  if (!route.tier) return '';
+  const action = route.engine === 'claude' ? 'Agent' : route.engine ? 'crew task run ' + id : ctx.t('wf.task.noWorker');
+  return tiers.line(route) + ' (' + ctx.t('tier.reason.' + route.tier_reason) + ') → ' + action;
+}
+
 const STATES = tasks.STATES;
 const NOTE = { '--note': { dest: 'note' } };
 const SPECS = {
   create: {
     positionals: [],
     options: {
+      '--size': { dest: 'size', choices: Object.keys(tiers.SIZES) }, '--tier': { dest: 'tier', choices: tiers.LEVELS },
       '--title': { dest: 'title' }, '--brief-file': { dest: 'briefFile' }, '--role': { dest: 'role' },
       '--branch': { dest: 'branch' }, '--worktree': { dest: 'worktree' },
       '--allow': { dest: 'allow', multi: true }, '--deny': { dest: 'deny', multi: true },
@@ -48,7 +62,7 @@ merge: { positionals: [{ name: 'id' }], options: NOTE },
   run: {
     positionals: [{ name: 'id' }],
     options: {
-      '--engine': { dest: 'engine', default: 'codex' }, '--timeout': { dest: 'timeout', int: true }, '--model': { dest: 'model' },
+      '--engine': { dest: 'engine' }, '--timeout': { dest: 'timeout', int: true }, '--model': { dest: 'model' },
     },
   },
 };
@@ -206,11 +220,12 @@ function lastLeftovers(projectId, taskId) {
   } catch { return null; }
 }
 
-function showData(ctx, proj, task) {
+function showData(cfg, proj, task) {
   const dir = paths.taskDir(proj.id, task.id);
   const packet = path.join(dir, 'packet.md');
   return {
     task: {
+      ...routing(task, cfg),
       id: task.id, title: task.title, state: task.state, returns: task.returns, role: task.role,
       branch: task.branch, worktree: task.worktree, updated: task.updated,
       last_note: (task.history[task.history.length - 1] || {}).note || '',
@@ -230,6 +245,7 @@ function showLines(ctx, d, max) {
   const L = [
     `${t.id}  ${t.state}  ${ctx.t('wf.task.returnsOf', { n: t.returns, max })}  ${t.title}`,
   ];
+  if (t.tier) L.push(dispatchLine(ctx, t, t.id));
   if (t.branch) L.push(ctx.t('wf.task.branch', { branch: t.branch, worktree: t.worktree || '-' }));
   if (t.outside_plan) L.push(ctx.t('wf.task.outsidePlan', { reason: t.outside_plan }));
   if (t.last_note) L.push(ctx.t('wf.task.lastNote', { note: t.last_note }));
@@ -463,6 +479,7 @@ function run(argv, ctx) {
     need(a.briefFile, '--brief-file');
     const brief = common.readText(a.briefFile, 'brief');
     const role = a.role || 'worker';
+    if (a.tier && !tiers.initial(role, a.size, a.tier).tier) throw new UsageError('wf.task.noTiers');
     if (a.outsidePlan !== undefined) {
       if (a.plan) throw new UsageError('wf.task.outsideWithPlan');
       if (!a.outsidePlan.trim()) throw new UsageError('wf.task.outsideEmpty');
@@ -481,7 +498,7 @@ function run(argv, ctx) {
     const root = ctx.workTree() || proj.path;
     const unlinked = !planRef && a.outsidePlan === undefined ? drift.unlinkedCheck(root, proj.id, cfg, { session: gates.currentSession() }) : null;
     const task = tasks.createTask(proj.id, {
-      title: a.title, brief, role, branch: common.checkBranch(a.branch || ''), worktree: a.worktree || '',
+      title: a.title, brief, role, size: a.size, tier: a.tier, branch: common.checkBranch(a.branch || ''), worktree: a.worktree || '',
       scope: { allow: common.splitList(a.allow), deny: common.splitList(a.deny) },
       outsidePlan: a.outsidePlan === undefined ? '' : a.outsidePlan.trim(),
     }, { src: 'cli' });
@@ -495,6 +512,7 @@ function run(argv, ctx) {
     const data = {
       task, marker: `crew-task: ${task.id}`, brief_path: briefPath, cli: common.cliCommand(), prompt,
       subagent_type: roleCfg.agent || (isInvestigation(task) ? 'crew-investigator' : 'crew-worker'), model: roleCfg.model || 'sonnet',
+      ...routing(task, cfg),
       in_flight: busy, max_parallel_workers: cfg.limits.max_parallel_workers,
       ...(planRef ? { plan: planRef } : {}),
       ...(lacksVisible(brief) ? { warnings: ['machine_impact_visible'] } : {}),
@@ -502,7 +520,7 @@ function run(argv, ctx) {
     const L = [
       ctx.t('wf.task.created', { id: task.id }),
       ctx.t('wf.task.marker'), data.marker, '',
-      ctx.t('wf.task.agentHint', { agent: data.subagent_type, model: data.model }),
+      dispatchLine(ctx, data, task.id) || ctx.t('wf.task.agentHint', { agent: data.subagent_type, model: data.model }),
       '--- prompt ---', prompt, '--- end ---',
     ];
     if (planRef) L.splice(1, 0, ctx.t('plan.taskLinked', planRef));
@@ -516,11 +534,20 @@ function run(argv, ctx) {
     if (a.engine === 'claude') throw new UsageError('wf.task.run.claude');
     const toRun = tasks.load(proj.id, a.id);
     if (isInvestigation(toRun)) throw new UsageError('wf.task.run.investigate', { id: toRun.id });
-    return codexrun.runCodex(ctx, proj, cfg, toRun, { engine: a.engine, model: a.model || '', timeoutS, workTree: ctx.workTree() });
+    const route = tiers.resolve(cfg, toRun.tier, a.engine);
+    if (route && !route.engine) throw new CrewError('wf.task.noWorker');
+    if (route?.engine === 'claude') {
+      ctx.err(dispatchLine(ctx, { ...route, tier_reason: toRun.tier_reason }, a.id));
+      throw new UsageError('wf.task.run.claude');
+    }
+    return codexrun.runCodex(ctx, proj, cfg, toRun, {
+      engine: route?.engine || a.engine || 'codex', model: a.model || route?.model || '', effort: route?.effort,
+      route, explicit: a.engine, timeoutS, workTree: ctx.workTree(),
+    });
   } else if (sub === 'list') {
     const rows = tasks.list(proj.id, a.state ? { state: a.state } : {});
     ctx.emit(rows, rows.length
-      ? rows.map((t) => `${t.id}  ${t.state.padEnd(10)}  ${ctx.t('wf.task.returnsOf', { n: t.returns, max })}  ${t.title}`)
+      ? rows.map((t) => `${t.id}  ${t.state.padEnd(10)}  ${ctx.t('wf.task.returnsOf', { n: t.returns, max })}  ${t.title}${t.tier ? ' [' + t.tier + ' · ' + ctx.t('tier.reason.' + t.tier_reason) + ']' : ''}`)
       : [ctx.t('wf.task.empty')]);
   } else if (sub === 'show') {
     const cur = tasks.load(proj.id, a.id);
@@ -530,9 +557,10 @@ function run(argv, ctx) {
       const noteFile = path.join(paths.taskDir(proj.id, cur.id), 'send-back-note.txt');
       const full = back && fs.existsSync(noteFile) ? fs.readFileSync(noteFile, 'utf8') : null;
       const prompt = back ? resendPrompt(cur, cfg, briefPath, full === null ? back.note : full, max) : dispatchPrompt(cur, cfg, briefPath);
-      return ctx.emit({ id: cur.id, prompt, subagent_type: (cfg.roles[cur.role] || {}).agent || (isInvestigation(cur) ? 'crew-investigator' : 'crew-worker') }, prompt);
+      const route = routing(cur, cfg);
+      return ctx.emit({ id: cur.id, prompt, ...route, subagent_type: (cfg.roles[cur.role] || {}).agent || (isInvestigation(cur) ? 'crew-investigator' : 'crew-worker') }, route.tier ? [dispatchLine(ctx, route, cur.id), prompt] : prompt);
     }
-    const d = showData(ctx, proj, cur);
+    const d = showData(cfg, proj, cur);
     ctx.emit(d, showLines(ctx, d, max));
   } else if (sub === 'report') {
     need(a.reportFile, '--report-file');
@@ -573,7 +601,8 @@ function run(argv, ctx) {
     // the history note is cleaned and cut; keep the full note so `task show --prompt` prints what send-back printed
     json.saveRaw(path.join(paths.taskDir(proj.id, task.id), 'send-back-note.txt'), note);
     const prompt = resendPrompt(task, cfg, path.join(paths.taskDir(proj.id, task.id), 'brief.md'), note, max);
-    ctx.emit({ task, returns: task.returns, max, prompt }, [ctx.t('wf.task.sentBack', { id: task.id, n: task.returns, max }), '--- prompt ---', prompt, '--- end ---']);
+    const route = routing(task, cfg);
+    ctx.emit({ task, returns: task.returns, max, prompt, ...route }, [...(route.tier ? [dispatchLine(ctx, route, task.id)] : []), ctx.t('wf.task.sentBack', { id: task.id, n: task.returns, max }), '--- prompt ---', prompt, '--- end ---']);
   } else if (sub === 'accept') {
     const asked = tasks.load(proj.id, a.id);
     if (isInvestigation(asked)) return acceptInvestigation(ctx, proj, cfg, asked, a, opts);
@@ -661,7 +690,7 @@ module.exports = {
   summary: { en: 'Create, track, review-gate and merge delegated tasks', 'zh-TW': '建立、追蹤、驗收與合併分派出去的任務' },
   usage: {
     en: [
-      '  crew task create --title T --brief-file F [--role worker|investigate] [--branch B] [--worktree W] [--allow G] [--deny G] [--plan SLUG:NODE | --outside-plan "reason"]',
+      '  crew task create --title T --brief-file F [--size small|medium|large] [--tier light|standard|deep|max] [--role worker|investigate] [--branch B] [--worktree W] [--allow G] [--deny G] [--plan SLUG:NODE | --outside-plan "reason"]',
       '  crew task list [--state S]',
       '  crew task show <id> [--prompt]',
       '  crew task report <id> --report-file F [--packet-file F]   (used by the worker)',
@@ -670,10 +699,10 @@ module.exports = {
       '  crew task merge <id> [--note "..."]    (records the merge; it does not run git merge, and removes the task worktree when it is clean)',
       '  crew task clean [--apply]    (list the worktrees of merged and cancelled tasks with their size; --apply removes the ones that can go)',
       '  crew task cancel <id> [--note "..."]',
-      '  crew task run <id> [--engine codex] [--timeout 1800] [--model M]   (run a Codex CLI worker in the task worktree)',
+      '  crew task run <id> [--engine NAME] [--timeout 1800] [--model M]   (run an external worker in the task worktree)',
     ].join('\n'),
     'zh-TW': [
-      '  crew task create --title T --brief-file F [--role worker|investigate] [--branch B] [--worktree W] [--allow G] [--deny G] [--plan SLUG:NODE | --outside-plan "reason"]',
+      '  crew task create --title T --brief-file F [--size small|medium|large] [--tier light|standard|deep|max] [--role worker|investigate] [--branch B] [--worktree W] [--allow G] [--deny G] [--plan SLUG:NODE | --outside-plan "reason"]',
       '  crew task list [--state S]',
       '  crew task show <id> [--prompt]',
       '  crew task report <id> --report-file F [--packet-file F]   （worker 使用）',
@@ -682,7 +711,7 @@ module.exports = {
       '  crew task merge <id> [--note "..."]    （只記錄合併，不執行 git merge；任務的 worktree 乾淨時會一併移除）',
       '  crew task clean [--apply]    （列出已合併與已取消任務的 worktree 和大小；加 --apply 移除可移除的）',
       '  crew task cancel <id> [--note "..."]',
-      '  crew task run <id> [--engine codex] [--timeout 1800] [--model M]   (run a Codex CLI worker in the task worktree)',
+      '  crew task run <id> [--engine NAME] [--timeout 1800] [--model M]   （在任務的 worktree 執行外部實作者）',
     ].join('\n'),
   },
   run,

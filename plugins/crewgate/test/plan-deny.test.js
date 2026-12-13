@@ -165,7 +165,7 @@ function runSetup(enforce, state) {
   const bin = h.tmpDir('crew-fakebin-');
   const script = u.writeFile(bin, 'fake.js', FAKE);
   const log = path.join(bin, 'log.txt');
-  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(script)}" %*\r\n`);
   else fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n${FAKE}\n`, { mode: 0o755 });
   fs.mkdirSync(path.dirname(paths.configFile()), { recursive: true });
   fs.writeFileSync(paths.configFile(), JSON.stringify({ version: 1, engines: { codex: { command: 'codex', args: [] } } }));

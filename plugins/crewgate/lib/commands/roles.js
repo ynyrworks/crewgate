@@ -20,6 +20,7 @@ const SPECS = {
   accept: { positionals: [{ name: 'role' }, { name: 'engine' }], options: { '--quote': { dest: 'quote' } } },
   decline: { positionals: [{ name: 'role' }, { name: 'engine' }], options: {} },
 };
+const tiers = require('../core/tiers');
 const ORDER = ['orchestrator', 'worker', 'reviewer', 'refuter'];
 
 // -> { roles: [{ role, engines, engine, model, agent, fallback, sources }], engines: [{ name, defined, found, used_by }] }
@@ -34,15 +35,17 @@ function collect(loaded, deps = {}) {
   const defined = config.globalEngines();
   const known = deps.known || Object.keys(require('../features/knownengines').KNOWN);
   const resolve = deps.resolve || ((cmd) => !!exec.resolveCommand(cmd));
+  const rows = tiers.table(cfg, deps);
   const engines = [...new Set([...Object.keys(defined), ...known])].sort().map((name) => {
     const e = defined[name];
     const usedBy = roles.filter((r) => r.engines.includes(name)).map((r) => r.role);
+    usedBy.push(...rows.filter((r) => r.chain.includes(name)).map((r) => r.tier));
     let found = false;
     try { found = !!(e && e.command && resolve(e.command)); } catch { found = false; }
     const cool = cooldown.entry(name);
     return { name, defined: !!(e && e.command), found, used_by: usedBy, ...(cool ? { cooling_until: cool.until } : {}) };
   });
-  return { roles, engines, proposals: prefs.proposals(cfg) };
+  return { roles, engines, ...(rows.length ? { tiers: rows } : {}), proposals: prefs.proposals(cfg) };
 }
 
 // One proposal in plain words, for the orchestrator to put to the owner as it is.
@@ -97,6 +100,7 @@ function run(argv, ctx) {
     const chain = r.engines.join(' → ') + (r.fallback !== 'none' && !r.engines.includes('claude') && r.role !== 'orchestrator' ? ` → claude (${ctx.t('roles.fallback')})` : '');
     L.push(ctx.t('roles.line', { role: r.role.padEnd(12), chain, model: r.model || '-', agent: r.agent || '-', from: src(r.sources.engine) }));
   }
+  for (const row of data.tiers || []) L.push('  ' + tiers.line(row));
   L.push(ctx.t('roles.enginesTitle'));
   for (const e of data.engines) {
     const state = !e.defined ? ctx.t('roles.engine.undefined') : !e.found ? ctx.t('roles.engine.notFound') : ctx.t('roles.engine.ok');

@@ -65,14 +65,27 @@ const GLOBAL_DEFAULTS = Object.freeze({
   prices: {},
   board: { show_text: false, session_idle_minutes: 30, session_done_hours: 6, detect_closed_transcripts: false, autostart: false },
   updates: { check: true },
+  claude_tiers: {
+    light: { model: 'haiku', effort: 'low' },
+    standard: { model: 'sonnet', effort: 'medium' },
+    deep: { model: 'opus', effort: 'high' },
+    max: { model: 'opus', effort: 'max' },
+  },
   engines: {
     codex: {
+      tiers: {
+        light: { model: 'gpt-6-luna', effort: 'low' },
+        standard: { model: 'gpt-6.2-sol', effort: 'medium' },
+        deep: { model: 'gpt-6.3-astra', effort: 'high' },
+        max: { model: 'gpt-6.3-astra', effort: 'xhigh' },
+      },
       command: 'codex',
       args: ['exec', '-s', 'read-only', '--skip-git-repo-check', '-'],
       worker: {
         args: ['exec', '-C', '{cwd}', '--sandbox', 'workspace-write', '--skip-git-repo-check', '--output-schema', '{schema_file}', '-o', '{result_file}',
-          '{model_args}', 'Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for.'],
+          '{model_args}', '{effort_args}', 'Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for.'],
         model_args: ['-m', '{model}'],
+        effort_args: ['-c', 'model_reasoning_effort={effort}'],
         prompt: 'file',
         result: 'file',
       },
@@ -172,6 +185,7 @@ const SCHEMA = [
   f('account.expected', 'string', d('Claude account this project should run under: an email address, organization name or account UUID, matched case-insensitively. When a session starts under another account (or the account cannot be determined), the session brief carries one warning line, an account.mismatch event is recorded and one need is added. It never blocks. Empty (default) turns the check off.', '此專案應使用的 Claude 帳號：電子郵件、組織名稱或帳號 UUID，不分大小寫比對。工作階段以其他帳號開始（或無法判斷帳號）時，簡報會多一行警告、記錄 account.mismatch 事件並新增一筆待決事項，不會阻擋。留空（預設）表示不檢查。')),
 ];
 
+const WORKER_TIERS = ['light', 'standard', 'deep', 'max'];
 const GLOBAL_SCHEMA = [
   f('version', 'integer', d('Config format version.', '設定檔格式版本。'), { enum: [1] }),
   f('language', 'string', d('Default language.', '預設語言。'), { enum: ['en', 'zh-TW'] }),
@@ -190,6 +204,15 @@ const GLOBAL_SCHEMA = [
   f('roles.*.model', 'string', d('inherit, opus, sonnet, haiku or a full model id.', 'inherit、opus、sonnet、haiku 或完整模型 ID。')),
   f('roles.*.agent', 'string', d('Agent name used for this role.', '此角色使用的 agent 名稱。')),
   f('roles.*.fallback', 'string', d('When the role\'s external engines fail: claude (use the Claude subagent) or none (stop with the error).', '角色的外部引擎都失敗時：claude（改用 Claude 子代理）或 none（報錯停止）。'), { enum: ['claude', 'none'] }),
+  f('tiers', 'object', d('Opt in to worker routing by size. Omit to keep the existing workflow.', '啟用依大小派工。省略時維持原流程。')),
+  f('tiers.*', 'object', d('One of light, standard, deep, max.', '等級為 light、standard、deep、max。')),
+  f('tiers.*.engines', 'array', d('Ordered workers. Skip cooling engines.', '依序選擇 worker，略過冷卻中的引擎。'), { itemType: 'string' }),
+  ...['claude_tiers', 'engines.*.tiers'].flatMap((key) => [
+    f(key, 'object', d('Worker model and effort by tier.', '各級 worker 模型及思考強度。')),
+    f(key + '.*', 'object', d('One tier.', '單一等級。')),
+    f(key + '.*.model', 'string', d('Worker model ID.', '實作者模型名稱。')),
+    f(key + '.*.effort', 'string', d('Reasoning effort for this model.', '此模型的思考強度。')),
+  ]),
   f('engines', 'object', d('External review engines (for example a Codex CLI reviewer). Defined only here, never in a project: a project can only name an engine in roles.*.engine.', '外部審查引擎（例如 Codex CLI）。只能定義在這裡，專案設定無法定義；專案只能在 roles.*.engine 以名稱引用。')),
   f('engines.*', 'object', d('One engine.', '單一引擎。')),
   f('engines.*.command', 'string', d('Executable to run (resolved through PATH; on Windows .cmd and .bat files work too).', '要執行的程式（依 PATH 尋找；Windows 也支援 .cmd 與 .bat）。')),
@@ -200,8 +223,10 @@ const GLOBAL_SCHEMA = [
   f('engines.*.worker', 'object', d('How `crew task run --engine <name>` starts this engine as a worker. Without it the engine cannot run tasks (only codex has one by default).', '`crew task run --engine <name>` 如何把此引擎當作 worker 啟動。沒有這個欄位的引擎不能執行任務（預設只有 codex 有）。')),
   f('engines.*.worker.args', 'array', d('Arguments handed to the process. Placeholders, also inside an element: {cwd} (the task worktree), {prompt_file}, {schema_file}, {result_file}. The element {model_args} stands for model_args (nothing when no --model is given). An unknown placeholder is an error.', '交給程序的參數。佔位符（也可寫在元素中間）：{cwd}（任務 worktree）、{prompt_file}、{schema_file}、{result_file}。元素 {model_args} 代表 model_args（沒給 --model 時什麼都不放）。未知的佔位符會報錯。'), { itemType: 'string' }),
   f('engines.*.worker.model_args', 'array', d('Arguments inserted at {model_args} only when --model is given; {model} is the model name (the other placeholders work too). Without a {model_args} element they are appended at the end.', '只有給了 --model 才會放在 {model_args} 位置的參數；{model} 是模型名稱（其他佔位符也可用）。args 沒有 {model_args} 元素時接在最後。'), { itemType: 'string' }),
-  f('engines.*.worker.prompt', 'string', d('How the engine receives the prompt. task run currently supports only "file" (the path goes into {prompt_file}).', '引擎如何收到提示。task run 目前只支援 "file"（路徑放進 {prompt_file}）。'), { enum: ['stdin', 'file'] }),
-  f('engines.*.worker.result', 'string', d('Where the engine leaves its final message. task run currently supports only "file" (the path in {result_file}; standard output is the fallback).', '引擎把最終訊息放在哪裡。task run 目前只支援 "file"（路徑為 {result_file}；找不到時退而讀標準輸出）。'), { enum: ['stdout', 'file'] }),
+  f('engines.*.worker.effort_args', 'array', d('Insert at {effort_args} or append when effort is set. Use {effort} for the value.', '有指定強度時插入 {effort_args} 或附加到末尾，以 {effort} 代入強度。'), { itemType: 'string' }),
+  f('engines.*.worker.result_path', 'string', d('Dot path to the report string or object in a JSON wrapper.', 'JSON 外層物件內報告字串或物件的點號路徑。')),
+  f('engines.*.worker.prompt', 'string', d('Prompt via stdin or file ({prompt_file}).', '提示由標準輸入或檔案（{prompt_file}）傳入。'), { enum: ['stdin', 'file'] }),
+  f('engines.*.worker.result', 'string', d('Report via stdout or file ({result_file}).', '從標準輸出或檔案（{result_file}）讀取報告。'), { enum: ['stdout', 'file'] }),
   f('board', 'object', d('Board display options.', '看板顯示選項。')),
   f('board.show_text', 'boolean', d('Show short redacted snippets (last prompt, last reply, session title) and the target of the current tool call (file, command, pattern) in the Sessions list.', '在工作階段清單顯示簡短的已遮罩片段（最後提示、最後回覆、工作階段標題）與目前工具呼叫的目標（檔案、指令、模式）。')),
   f('board.session_idle_minutes', 'integer', d('Minutes without activity after which a Sessions entry shows as idle.', '工作階段超過這段分鐘數沒有動靜就顯示為閒置。'), { min: 1, max: 1440 }),
@@ -229,7 +254,8 @@ function setPath(obj, p, value) {
   const keys = p.split('.');
   let cur = obj;
   for (let i = 0; i < keys.length - 1; i++) {
-    if (!isObj(cur[keys[i]])) cur[keys[i]] = {};
+    if (keys[i] === '__proto__') return;
+    if (!Object.hasOwn(cur, keys[i]) || !isObj(cur[keys[i]])) cur[keys[i]] = {};
     cur = cur[keys[i]];
   }
   if (value === undefined) delete cur[keys[keys.length - 1]];
@@ -280,6 +306,16 @@ function checkAgainst(obj, schema) {
   if (!isObj(obj)) {
     bad('', 'config.err.notObject', {});
     return errors;
+  }
+  if (schema === GLOBAL_SCHEMA) {
+    for (const key of ['tiers.*', 'claude_tiers.*', 'engines.*.tiers.*']) {
+      for (const { path: p } of expand(obj, key)) {
+        if (!WORKER_TIERS.includes(p.split('.').pop())) bad(p, 'config.err.enum', { values: WORKER_TIERS.join(', ') });
+      }
+    }
+    for (const { path: p, value } of expand(obj, 'tiers.*.engines')) {
+      if (Array.isArray(value) && (!value.length || value.some((x) => typeof x === 'string' && !x.trim()))) bad(p, 'config.err.empty', {});
+    }
   }
   for (const entry of schema) {
     for (const { path: p, value } of expand(obj, entry.path)) {
@@ -516,6 +552,6 @@ function saveGlobal(obj, opts = {}) {
 }
 
 module.exports = {
-  DEFAULTS, GLOBAL_DEFAULTS, SCHEMA, GLOBAL_SCHEMA,
+  DEFAULTS, GLOBAL_DEFAULTS, WORKER_TIERS, SCHEMA, GLOBAL_SCHEMA,
   REVIEW_ROLES, globalEngines, reviewEngineDefault, validate, validateGlobal, load, loadFor, configDir, save, loadGlobal, saveGlobal, configFile, deepMerge,
 };

@@ -31,13 +31,18 @@ function readWorker(name, eng) {
   if (!isStrArray(w.args) || !w.args.length) throw bad('worker.args');
   const modelArgs = w.model_args === undefined ? [] : w.model_args;
   if (!isStrArray(modelArgs)) throw bad('worker.model_args');
+  const effortArgs = w.effort_args === undefined ? [] : w.effort_args;
+  if (!isStrArray(effortArgs)) throw bad('worker.effort_args');
+  checkPlaceholders(name, 'worker.effort_args', effortArgs, [...ARG_NAMES, 'effort']);
+  const resultPath = w.result_path;
+  if (resultPath !== undefined && (typeof resultPath !== 'string' || resultPath.split('.').some((x) => !x))) throw bad('worker.result_path');
   const prompt = w.prompt === undefined ? 'file' : w.prompt;
   const result = w.result === undefined ? 'file' : w.result;
   if (!['stdin', 'file'].includes(prompt)) throw bad('worker.prompt');
   if (!['stdout', 'file'].includes(result)) throw bad('worker.result');
-  checkPlaceholders(name, 'worker.args', w.args.filter((x) => x !== MODEL_MARKER), ARG_NAMES);
+  checkPlaceholders(name, 'worker.args', w.args.filter((x) => x !== MODEL_MARKER && x !== '{effort_args}'), ARG_NAMES);
   checkPlaceholders(name, 'worker.model_args', modelArgs, MODEL_ARG_NAMES);
-  return { args: w.args.slice(), modelArgs: modelArgs.slice(), prompt, result };
+  return { args: w.args.slice(), modelArgs: modelArgs.slice(), effortArgs, resultPath, prompt, result };
 }
 
 const REVIEW_ARG_NAMES = ['cwd', 'prompt_file', 'result_file'];
@@ -82,15 +87,18 @@ function substitute(el, values) {
 // buildArgs(def, values) -> array. values: { cwd, prompt_file, schema_file, result_file, model }.
 // Model arguments are inserted (at the {model_args} element, else at the end) only when values.model is non-empty.
 function buildArgs(def, values) {
-  const model = values.model || '';
   const out = [];
-  let placed = false;
-  const addModel = () => { if (model) for (const m of def.modelArgs) out.push(substitute(m, values)); placed = true; };
+  const optional = new Map([
+    [MODEL_MARKER, values.model ? def.modelArgs : []],
+    ['{effort_args}', values.effort ? def.effortArgs || [] : []],
+  ]);
   for (const el of def.args) {
-    if (el === MODEL_MARKER) addModel();
+    if (optional.has(el)) out.push(...optional.get(el).map((arg) => substitute(arg, values)));
     else out.push(substitute(el, values));
   }
-  if (!placed) addModel();
+  for (const [marker, args] of optional) {
+    if (!def.args.includes(marker)) out.push(...args.map((arg) => substitute(arg, values)));
+  }
   return out;
 }
 

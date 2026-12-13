@@ -52,6 +52,7 @@ async function run(argv, ctx) {
   const wtRoot = proj ? ctx.workTree() : (project.detectWorkTree(ctx.cwd) || root);
   let cfg = config.loadGlobal().config;
   let expectedAccount = '';
+  let roleConfig = cfg;
   let roleEngines = null;
   if (!root && !proj) {
     add('config', 'warn', ctx.t('wf.doctor.noProject'));
@@ -61,6 +62,7 @@ async function run(argv, ctx) {
     const projDir = proj ? proj.path : root;
     if (projDir && path.resolve(projDir) !== path.resolve(dir)) add('worktree', 'ok', ctx.t('wf.doctor.worktree', { workTree: dir, root: projDir }));
     const loaded = config.loadFor(dir, projDir);
+    roleConfig = loaded.config;
     roleEngines = loaded.roleEngines || null;
     if (!loaded.exists) add('config', 'warn', ctx.t('wf.doctor.noConfig', { file: loaded.file }));
     else if (loaded.errors.length) {
@@ -171,6 +173,10 @@ async function run(argv, ctx) {
       vars.login = loginText(x);
       detail = ctx.t('wf.doctor.engineOk', vars) + (x.kind === 'unconfigured' ? `. ${ctx.t('wf.doctor.engineAddHint', vars)}` : '');
     }
+    const template = Object.hasOwn(knownEngines.KNOWN, x.name) && knownEngines.KNOWN[x.name];
+    if (template?.workerNote && ['configured', 'unconfigured'].includes(x.kind) && !cfg.engines?.[x.name]?.worker) {
+      detail += ' ' + ctx.t(template.workerNote);
+    }
     checks.push({ name: 'engine', status, detail, engine: { name: x.name, kind: x.kind, command: x.command, file: x.file, version: x.version, login: x.login, reason: x.reason } });
   }
 
@@ -187,6 +193,9 @@ async function run(argv, ctx) {
   const pinNote = pinned.map((r) => ctx.t('wf.doctor.rolePinned', { role: r })).join('; ');
   add('roles', fellBack || (pinned.length && def.engine === 'codex') ? 'warn' : 'ok', `${roleText}; ${roleNote}${pinNote ? `; ${pinNote}` : ''}`);
 
+  const tiers = require('../core/tiers');
+  const rows = tiers.table(roleConfig);
+  for (const row of rows) add('tiers', row.engine ? 'ok' : 'warn', tiers.line(row));
   const hooksFile = path.join(common.PLUGIN_ROOT, 'hooks', 'hooks.json');
   let hooksOk = false;
   let hooksDetail = ctx.t('wf.doctor.hooksMissing', { file: hooksFile });
@@ -234,7 +243,7 @@ async function run(argv, ctx) {
 
   const ok = checks.every((c) => c.status !== 'fail');
   const mark = { ok: 'OK  ', warn: 'WARN', fail: 'FAIL' };
-  ctx.emit({ ok, checks, hook_errors: hookErrors, ...(seen ? { hook_seen: seen.rows } : {}) }, [
+  ctx.emit({ ok, checks, ...(rows.length ? { tiers: rows } : {}), hook_errors: hookErrors, ...(seen ? { hook_seen: seen.rows } : {}) }, [
     ...checks.map((c) => `${mark[c.status]}  ${ctx.t(`wf.doctor.name.${c.name}`)}: ${c.detail}`),
     ctx.t(ok ? 'wf.doctor.allOk' : 'wf.doctor.problems'),
   ]);

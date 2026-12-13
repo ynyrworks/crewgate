@@ -8,6 +8,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const tiers = require('../core/tiers');
+const cooldown = require('../core/cooldown');
 const config = require('../core/config');
 const events = require('../core/events');
 const json = require('../core/json');
@@ -112,16 +114,34 @@ function parseFinal(text) {
   return null;
 }
 
+function workerReport(raw, worker) {
+  if (!worker.resultPath) return parseFinal(raw);
+  let wrapper;
+  try { wrapper = JSON.parse(raw); } catch { return null; }
+  if (wrapper?.stopReason && wrapper.stopReason !== 'end_turn') return null;
+  const value = enginedef.pickPath(wrapper, worker.resultPath);
+  if (typeof value !== 'string') return value ? parseFinal(JSON.stringify(value)) : null;
+  // Grok can echo the very same report twice in text. Never select between conflicting reports.
+  const chunks = value.trim().split(/\r?\n\s*\r?\n/);
+  return parseFinal(chunks.length === 2 && chunks[0] === chunks[1] ? chunks[0] : value);
+}
+
 // Runs a process without a shell and kills its whole tree on timeout. -> { code, timedOut, stdout, stderr, error }
 function runProcess(plan, opts) {
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(plan.file, plan.args, {
-        cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+        cwd: opts.cwd, env: opts.env, stdio: [opts.input ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true,
         detached: process.platform !== 'win32', ...plan.options,
       });
     } catch (e) { resolve({ code: null, timedOut: false, stdout: '', stderr: '', error: e }); return; }
+    if (opts.input) {
+      child.stdin.on('error', () => {}); // early child exit
+      child.stdin.end(opts.input);
+    }
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -178,7 +198,6 @@ async function runCodex(ctx, proj, cfg, task, a) {
   if (!eng || !eng.command) throw new CrewError('wf.review.noEngine', { name });
   const worker = enginedef.readWorker(name, eng);
   if (!worker) throw new CrewError('wf.worker.none', { name });
-  if (worker.prompt !== 'file' || worker.result !== 'file') throw new CrewError('wf.worker.notFile', { name });
   const file = execx.resolveCommand(eng.command, { cwd: root });
   if (!file) throw new CrewError('wf.review.engineNotFound', { name, command: eng.command });
   if (!['created', 'dispatched'].includes(task.state)) throw new CrewError('wf.task.run.badState', { id: task.id, state: task.state });
@@ -212,25 +231,31 @@ async function runCodex(ctx, proj, cfg, task, a) {
   const dir = paths.taskDir(proj.id, task.id);
   const model = a.model || '';
 
+  const selection = a.route ? { tier: task.tier, effort: a.effort || null } : {};
   const wt = ensureWorktree(root, task);
   tasks.setFields(proj.id, task.id, { branch: wt.branch, worktree: wt.worktree });
   if (task.state === 'created') {
-    tasks.transition(proj.id, task.id, 'dispatched', { src: 'cli', note: `dispatched by crew task run (${name})`, data: { engine: name, model: model || null, background: false, via: 'codex-run' } });
+    tasks.transition(proj.id, task.id, 'dispatched', { src: 'cli', note: `dispatched by crew task run (${name})`, data: { engine: name, model: model || null, ...selection, background: false, via: 'codex-run' } });
     tasks.recordScopeBase(proj.id, task.id, root);
   } else {
-    events.append(proj.id, { type: 'task.dispatched', src: 'cli', task: task.id, data: { engine: name, model: model || null, redispatch: true, via: 'codex-run' }, key: `${task.id}:run:${Date.now()}` });
+    events.append(proj.id, { type: 'task.dispatched', src: 'cli', task: task.id, data: { engine: name, model: model || null, ...selection, redispatch: true, via: 'codex-run' }, key: `${task.id}:run:${Date.now()}` });
   }
 
   const fail = (kind, detail, extra = '') => {
     const reason = clean(detail, 300);
     try { events.append(proj.id, { type: 'task.failed', src: 'cli', task: task.id, data: { engine: name, kind, reason }, key: `${task.id}:failed:${Date.now()}` }); } catch { /* ignore */ }
+    if (a.route && ['timeout', 'start', 'exit', 'output', 'no-changes'].includes(kind)) tasks.workerFailed(proj.id, task.id, kind);
     try { store.needAdd(proj.id, `Task ${task.id}: the ${name} worker failed (${kind}): ${reason}. Changes (if any) are left in ${wt.worktree}.`, { src: 'cli' }); } catch { /* ignore */ }
     ctx.err(ctx.t('wf.task.run.failed', { id: task.id, name, kind, detail: reason, worktree: wt.worktree }) + extra);
     return 1;
   };
 
   // prompt and schema files (the prompt goes in a file: a long multi-line argument does not survive a Windows .cmd shim)
-  const brief = tasks.readBrief(proj.id, task.id) || '';
+  let brief = tasks.readBrief(proj.id, task.id) || '';
+  if (a.route && task.returns) {
+    const note = path.join(dir, 'send-back-note.txt');
+    if (fs.existsSync(note)) brief += '\n\nSend-back: ' + fs.readFileSync(note, 'utf8');
+  }
   const promptFile = path.join(dir, 'worker-prompt.md');
   const schemaFile = path.join(dir, 'codex-schema.json');
   const lastFile = path.join(dir, 'codex-last-message.json');
@@ -238,23 +263,46 @@ async function runCodex(ctx, proj, cfg, task, a) {
   json.saveRaw(schemaFile, `${JSON.stringify(OUTPUT_SCHEMA, null, 2)}\n`);
   try { fs.rmSync(lastFile, { force: true }); } catch { /* ignore */ }
 
-  const args = enginedef.buildArgs(worker, { cwd: wt.worktree, prompt_file: promptFile, schema_file: schemaFile, result_file: lastFile, model });
+  const args = enginedef.buildArgs(worker, { cwd: wt.worktree, prompt_file: promptFile, schema_file: schemaFile, result_file: lastFile, model, effort: a.effort });
   let plan;
   try { plan = execx.spawnPlan(file, args); } catch (e) { return fail('start', e.message); }
 
   ctx.err(ctx.t('wf.task.run.started', { id: task.id, name, worktree: wt.worktree, timeout: a.timeoutS }));
-  const res = await runProcess(plan, { cwd: wt.worktree, env: process.env, timeoutMs: a.timeoutS * 1000 });
+  const input = worker.prompt === 'stdin' ? fs.readFileSync(promptFile, 'utf8') : null;
+  const before = a.route && !a.explicit ? git(['rev-parse', 'HEAD'], wt.worktree) : null;
+  const res = await runProcess(plan, { cwd: wt.worktree, env: process.env, input, timeoutMs: a.timeoutS * 1000 });
   const log = clean(`# exit ${res.code}${res.timedOut ? ' (timed out)' : ''}\n## stdout\n${res.stdout}\n## stderr\n${res.stderr}\n`, MAX_LOG);
   json.saveRaw(path.join(dir, 'codex.log'), log);
 
   if (res.timedOut) return fail('timeout', `no answer within ${a.timeoutS} s`);
   if (res.error) return fail('start', res.error.message);
+  const failureText = res.code !== 0 ? res.stderr + '\n' + res.stdout : '';
+  if (a.route && res.code !== 0 && cooldown.isLimit(failureText)) {
+    const limit = cooldown.mark(name, clean(failureText, 2000));
+    events.append(proj.id, { type: 'engine.cooldown', src: 'cli', task: task.id, data: { role: 'worker', engine: name, ...limit } });
+    ctx.err(ctx.t('wf.review.engineCooled', { name, until: new Date(limit.until).toISOString() }));
+    const next = tiers.resolve(cfg, task.tier);
+    if (before?.ok && next?.engine && next.engine !== name && !a.tried?.includes(next.engine)) {
+      const status = git(['status', '--porcelain', '--ignored'], wt.worktree);
+      if (status.ok && !status.out && git(['rev-parse', 'HEAD'], wt.worktree).out === before.out) {
+        if (next.engine === 'claude') {
+          ctx.err(tiers.line(next) + ' → crew task show ' + task.id + ' --prompt');
+          return 1;
+        }
+        return runCodex(ctx, proj, cfg, tasks.load(proj.id, task.id), {
+          ...a, tried: [...(a.tried || []), name], route: next, engine: next.engine, model: next.model, effort: next.effort,
+        });
+      }
+    }
+    return fail('quota', res.stderr || res.stdout);
+  }
   if (res.code !== 0) return fail('exit', `exit code ${res.code}: ${clean(res.stderr || res.stdout, 200)}`);
 
-  let raw = '';
-  try { raw = fs.readFileSync(lastFile, 'utf8'); } catch { raw = ''; }
-  let fields = parseFinal(raw);
-  if (!fields) fields = parseFinal(res.stdout);
+  let raw = res.stdout;
+  if (worker.result === 'file') {
+    try { raw = fs.readFileSync(lastFile, 'utf8'); } catch { /* stdout fallback */ }
+  }
+  const fields = workerReport(raw, worker) || (worker.result === 'file' && workerReport(res.stdout, worker));
   if (!fields) return fail('output', `the final message is missing or not the expected JSON (see ${path.join(dir, 'codex.log')})`);
 
   const status = git(['status', '--porcelain'], wt.worktree);
@@ -266,7 +314,7 @@ async function runCodex(ctx, proj, cfg, task, a) {
   const add = git(['add', '-A'], wt.worktree);
   if (!add.ok) return fail('commit', add.err);
   const files = git(['diff', '--cached', '--name-only'], wt.worktree).out.split(/\r?\n/).filter(Boolean);
-  const commit = git(['commit', '-q', '-m', task.title, '-m', `Crew task ${task.id}, implemented by the ${name} worker.`, '-m', TRAILER], wt.worktree);
+  const commit = git(['commit', '-q', '-m', task.title, '-m', `Crew task ${task.id}, implemented by the ${name} worker.`, ...(name === 'codex' ? ['-m', TRAILER] : [])], wt.worktree);
   if (!commit.ok) return fail('commit', commit.err);
   const sha = git(['rev-parse', '--short', 'HEAD'], wt.worktree).out.trim();
 
@@ -280,8 +328,8 @@ async function runCodex(ctx, proj, cfg, task, a) {
     src: 'cli', maxTokens: cfg.limits.report_max_tokens, note: `returned by crew task run (${name})`, data: { engine: name, commit: sha, files: files.length, via: 'codex-run' },
   });
   const line = ctx.t('wf.task.run.done', { id: done.id, name, n: files.length, sha, branch: wt.branch, tokens });
-  ctx.emit({ task: done, engine: name, branch: wt.branch, worktree: wt.worktree, commit: sha, files, tokens }, line);
+  ctx.emit({ task: done, engine: name, ...selection, ...(a.route ? { model } : {}), branch: wt.branch, worktree: wt.worktree, commit: sha, files, tokens }, line);
   return 0;
 }
 
-module.exports = { runCodex, parseFinal, buildReport, OUTPUT_SCHEMA, TRAILER, DEFAULT_TIMEOUT_S };
+module.exports = { runCodex, workerReport, parseFinal, buildReport, OUTPUT_SCHEMA, TRAILER, DEFAULT_TIMEOUT_S };

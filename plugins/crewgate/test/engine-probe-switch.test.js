@@ -30,7 +30,7 @@ function setup() {
   ].join('\n'));
   for (const name of ['codex', 'gemini']) { // codex is configured by default, gemini is what init proposes
     if (WIN) fs.writeFileSync(path.join(dir, name + '.cmd'), `@echo off
-"${process.execPath}" "${js}" %*
+"${process.execPath}" "%~dp0${path.basename(js)}" %*
 `);
     else {
       fs.writeFileSync(path.join(dir, name), `#!/bin/sh

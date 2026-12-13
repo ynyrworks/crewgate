@@ -26,7 +26,7 @@ function fake(dir, name, { version = `${name} 1.2.3\nsecond line`, loginExit = 0
     `if (a[0] === 'login') setTimeout(() => process.exit(${loginExit}), ${loginSleepMs});`,
     'else process.exit(2);',
   ].join('\n'));
-  if (WIN) fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`);
+  if (WIN) fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(js)}" %*\r\n`);
   else {
     fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`);
     fs.chmodSync(path.join(dir, name), 0o755);

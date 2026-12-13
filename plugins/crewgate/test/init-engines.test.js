@@ -23,7 +23,7 @@ function fake(dir, name, log) {
     "if (process.argv[2] === '--version') console.log('" + name + " 9.9.9');",
     'else process.exit(2);',
   ].join('\n'));
-  if (WIN) fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`);
+  if (WIN) fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(js)}" %*\r\n`);
   else {
     fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`);
     fs.chmodSync(path.join(dir, name), 0o755);
@@ -68,8 +68,22 @@ function resetCfg(obj) {
 }
 const readCfg = () => JSON.parse(fs.readFileSync(cfgFile(), 'utf8'));
 
+test('agy is proposed only when detected and its unverified worker never reaches config', () => {
+  const s = setup('agy');
+  const repo = h.makeRepo();
+  resetCfg();
+  const result = run(['--json', 'init'], repo, s.env);
+  const proposed = JSON.parse(result.out).engines_proposed;
+  assert.deepEqual(proposed.map((x) => x.name), ['agy']);
+  assert.match(proposed[0].note, /outside the worktree/);
+  assert.equal(fs.existsSync(cfgFile()), false);
+  assert.equal(run(['init', '--add-engine', 'agy'], repo, s.env).code, 0);
+  assert.equal(readCfg().engines.agy.worker, undefined);
+  assert.ok(fs.readFileSync(s.log, 'utf8').trim().split(/\r?\n/).every((line) => line === 'agy --version'));
+});
+
 test('proposalFor: the review definition with only the non-default fields; unknown name is null', () => {
-  assert.deepEqual(known.proposalFor('grok'), { command: 'grok', args: known.KNOWN.grok.review.args, prompt: 'file', result_path: 'text' });
+  assert.deepEqual(known.proposalFor('grok'), { command: 'grok', args: known.KNOWN.grok.review.args, prompt: 'file', result_path: 'text', worker: known.KNOWN.grok.worker, tiers: known.KNOWN.grok.tiers });
   assert.deepEqual(known.proposalFor('gemini').result_path, 'response');
   assert.equal('result' in known.proposalFor('gemini'), false);
   assert.equal(known.proposalFor('nope'), null);
@@ -167,7 +181,7 @@ test('--add-engine: unknown name lists the known ones; not found; PowerShell wra
   resetCfg();
   let r = run(['init', '--add-engine', 'nope'], cwd, s.env);
   assert.equal(r.code, 1);
-  assert.match(r.err, /no known engine named "nope" \(known: codex, gemini, grok\)/);
+  assert.match(r.err, /no known engine named "nope" \(known: codex, gemini, grok, agy\)/);
   r = run(['init', '--add-engine', 'gemini'], cwd, s.env);
   assert.equal(r.code, 1);
   assert.match(r.err, /"gemini" for engine "gemini" was not found on PATH/);

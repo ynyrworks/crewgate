@@ -98,9 +98,9 @@ In Codex there is no `$ARGUMENTS`: take the sub-command from what the user said,
    process ends by itself. An investigation brief uses the same six sections: Goal is the question, Scope is what may be read and run
    (no edits, no commits), Acceptance is a report with the root cause or answer, the evidence, what was ruled out and what stays unknown.
 4. **Create the task.** `crew task create --title "..." --brief-file brief.md --branch feat/x
-   --worktree <path> --allow "src/**" --deny "docs/**" [--plan <slug>:<node>]` (`--plan` links the new task to a
+   --size small|medium|large --worktree <path> --allow "src/**" --deny "docs/**" [--plan <slug>:<node>]` (`--plan` links the new task to a
    plan step; a task already created is linked with `crew plan link <slug> <node> <task-id>`). It refuses an incomplete brief, prints the
-   task id, the exact `crew-task: <id>` marker line and a ready Agent prompt. `crew task show <id> --prompt` prints it again at any time (after a compaction too).
+   task id, the exact `crew-task: <id>` marker line and a ready Agent prompt. `crew task show <id> --prompt` prints it again at any time (after a compaction too). With tiers, follow the worker routing in `references/commands.md` on every dispatch, including retries.
 5. **Create the worktree and branch** (the CLI does not run git for you):
    `git worktree add <path> -b feat/x` from the main checkout. Use a sibling folder, never a path
    inside the repo.
@@ -128,7 +128,7 @@ In Codex there is no `$ARGUMENTS`: take the sub-command from what the user said,
    step. It counts only once accepted. If it does not serve the plan's goal, use `--plan <other>` or just tell the user.
 9. **Decide.**
    - Real problems: `crew task send-back <id> --note "<what to fix, file:line>"`. `send-back` prints the complete prompt (the create prompt plus the note
-     and round number): a new Agent call with it unchanged; never write the prompt by hand or message the old worker. Record why with `crew lesson add` (kind `send-back`)
+     and round number). Follow the tier assignment from step 4. For Claude use a new Agent call with it unchanged; never write the prompt by hand or message the old worker. Record why with `crew lesson add` (kind `send-back`)
      when the cause is something a rule could prevent.
    - When `send-back` refuses (limit `max_returns_before_takeover` reached) it tells you to take the
      task over: do the remaining fix yourself in the task's worktree, say so to the user, and keep

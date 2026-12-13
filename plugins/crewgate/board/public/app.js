@@ -463,7 +463,7 @@
         td(h('details', null, h('summary', { text: tk.title || tk.id }),
           h('ul', { class: 'list' }, tk.history.map(function (x) { return h('li', { class: 'muted', text: when(x.ts) + ' · ' + x.state + (x.note ? ' · ' + x.note : '') }); })),
           h('code', { text: tk.id }))),
-        td(badge(tk.state)), td(String(tk.returns), true), td(tk.role || ''), td(reviewText(tk.review)), td(ago(tk.updated)));
+        td(badge(tk.state)), td(String(tk.returns), true), td([tk.role, tk.tier, tk.tier_reason && t('tier.reason.' + tk.tier_reason)].filter(Boolean).join(' · ')), td(reviewText(tk.review)), td(ago(tk.updated)));
     });
     root.appendChild(card(t('project.tasks'), d.tasks.length
       ? table([t('task.title'), t('task.state'), t('task.returns'), t('task.role'), t('task.review'), t('task.updated')], rows, [2], 'tasks', t('project.tasks'), 'tall') : empty('task.none'), '', d.tasks.length));

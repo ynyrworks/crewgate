@@ -26,9 +26,11 @@ const post = (p, body) => h.post(port, token, p, body);
 test.before(async () => {
   repo = h.makeRepo();
   proj = projects.add(repo, { name: 'demo' }).project;
+  require('../lib/core/config').saveGlobal({ tiers: { standard: { engines: ['claude'] } } });
   // tasks: one still running, one sent back once and accepted, with findings
   const a = tasks.createTask(proj.id, { title: 'Alpha', brief: h.GOOD_BRIEF });
   tasks.transition(proj.id, a.id, 'dispatched');
+  tasks.workerFailed(proj.id, a.id, 'timeout');
   const b = tasks.createTask(proj.id, { title: 'Beta', brief: h.GOOD_BRIEF });
   tasks.transition(proj.id, b.id, 'dispatched');
   tasks.transition(proj.id, b.id, 'returned');
@@ -108,6 +110,8 @@ test('project detail: tasks with history and review stats, store, handoffs witho
   assert.deepEqual(beta.review.by_category, { correctness: 1, nit: 1 });
   const alpha = d.tasks.find((x) => x.id === proj.tasks.running);
   assert.equal(alpha.review.rounds, 0);
+  assert.equal(alpha.tier, 'deep');
+  assert.equal(alpha.tier_reason, 'worker-timeout');
   assert.equal(d.needs.open[0].text, 'decide A');
   assert.equal(d.work[0].items[0].title, 'item');
   assert.equal(d.log[0].text, 'hello');

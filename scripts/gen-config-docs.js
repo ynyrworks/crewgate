@@ -50,6 +50,16 @@ function render() {
     '',
     table(config.GLOBAL_SCHEMA),
     '',
+    '## Worker tiers and automatic promotion / 等級與自動升級',
+    '',
+    'Add `{"tiers":{"standard":{"engines":["codex","claude"]}}}` globally to opt in. Unlisted tiers follow the worker roster. A failed worker or two send-backs raise the tier once, up to max. Quota limits trigger cooldown instead.',
+    '在全域設定加入上述排班即可啟用。未列的等級沿用 worker 排班。執行失敗或同級退回兩次升一級，最高 max。額度不足只觸發冷卻。',
+    '',
+    '## Adding a new AI as a worker / 加一個新的 AI 當 worker',
+    '',
+    'Inspect the proposal before running `crew init --add-engine grok`. See [worker setup](GUIDE.md#adding-a-new-ai-as-a-worker) for permissions and the report format.',
+    '確認提議後才執行 `crew init --add-engine grok`。權限與回報格式見[實作者設定](GUIDE.zh-TW.md#加一個新的-ai-當-worker)。',
+    '',
   ].join('\n');
 }
 

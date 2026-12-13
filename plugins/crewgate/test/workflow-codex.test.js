@@ -50,7 +50,7 @@ function fakeCodex() {
   const script = u.writeFile(bin, 'fake-codex.js', FAKE);
   const log = path.join(bin, 'log.json');
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+    fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(script)}" %*\r\n`);
   } else {
     fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n${FAKE}\n`, { mode: 0o755 });
   }
