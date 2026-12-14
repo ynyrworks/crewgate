@@ -22,6 +22,7 @@ const { clean } = require('../core/redact');
 const common = require('./common');
 const plans = require('../core/plans');
 const init = require('./init');
+const gemini = require('../core/gemini');
 const enginedef = require('./enginedef');
 
 const DEFAULT_TIMEOUT_S = 1800;
@@ -196,6 +197,9 @@ async function runCodex(ctx, proj, cfg, task, a) {
   const name = a.engine;
   const eng = config.globalEngines()[name];
   if (!eng || !eng.command) throw new CrewError('wf.review.noEngine', { name });
+  const auth = name === 'gemini' ? gemini.authHint() : null;
+  if (auth === 'missing') throw new CrewError('wf.doctor.engineReason.gemini-missing', {});
+  if (auth && !eng.worker) throw new CrewError('wf.doctor.workerGemini', {});
   const worker = enginedef.readWorker(name, eng);
   if (!worker) throw new CrewError('wf.worker.none', { name });
   const file = execx.resolveCommand(eng.command, { cwd: root });
@@ -270,7 +274,7 @@ async function runCodex(ctx, proj, cfg, task, a) {
   ctx.err(ctx.t('wf.task.run.started', { id: task.id, name, worktree: wt.worktree, timeout: a.timeoutS }));
   const input = worker.prompt === 'stdin' ? fs.readFileSync(promptFile, 'utf8') : null;
   const before = a.route && !a.explicit ? git(['rev-parse', 'HEAD'], wt.worktree) : null;
-  const res = await runProcess(plan, { cwd: wt.worktree, env: process.env, input, timeoutMs: a.timeoutS * 1000 });
+  const res = await runProcess(plan, { cwd: wt.worktree, env: gemini.childEnv(auth), input, timeoutMs: a.timeoutS * 1000 });
   const log = clean(`# exit ${res.code}${res.timedOut ? ' (timed out)' : ''}\n## stdout\n${res.stdout}\n## stderr\n${res.stderr}\n`, MAX_LOG);
   json.saveRaw(path.join(dir, 'codex.log'), log);
 

@@ -38,6 +38,8 @@ function envFor(dir) {
   for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k];
   env.CREWGATE_ENGINE_PROBE = 'on'; // these tests are about the probing itself, and only ever see their fake engines
   env[WIN ? 'Path' : 'PATH'] = [dir, path.dirname(process.execPath), ...(WIN ? [] : ['/usr/bin', '/bin'])].join(path.delimiter);
+  env.GEMINI_CLI_HOME = dir;
+  for (const key of ['GEMINI_API_KEY', 'GOOGLE_GENAI_USE_GCA', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GEMINI_BASE_URL']) delete env[key];
   return env;
 }
 
@@ -73,7 +75,7 @@ test('login: failing exit code means not logged in; no login command means not c
   const r = by(await known.detect({ cwd: dir, env: envFor(dir), engines: { codex: { command: 'codex' } } }));
   assert.equal(r.codex.login, 'not-logged-in');
   assert.equal(r.gemini.login, 'not-checked');
-  assert.equal(r.gemini.reason, 'no-login-command');
+  assert.equal(r.gemini.reason, 'gemini-missing');
 });
 
 test('a login command slower than the limit ends in not checked: timed out, and does not hang', async () => {
@@ -125,7 +127,7 @@ test('crew doctor lines and --json fields, English and zh-TW; the config is not 
   assert.equal(get('ghost').status, 'warn');
   assert.match(get('ghost').detail, /^ghost: "definitely-not-installed-xyz" not found on PATH/);
   assert.equal(get('gemini').status, 'ok');
-  assert.match(get('gemini').detail, /login: not checked \(no login command known\)\. Found but not configured: add it with `crew init --add-engine gemini`/);
+  assert.match(get('gemini').detail, /login: not checked \(No usable Gemini login detected.*Login with Google.*\)\. Found but not configured: add it with `crew init --add-engine gemini`/);
   assert.equal(get('grok').detail, 'grok: not installed');
   assert.deepEqual(Object.keys(get('gemini').engine).sort(), ['command', 'file', 'kind', 'login', 'name', 'reason', 'version']);
   const zh = doctor(['--lang', 'zh-TW'], env);

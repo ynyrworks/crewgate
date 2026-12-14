@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.1 — 2026-12-14
+
+### Fixed
+
+- Gemini workers configured by the user can reuse local Google sign-in. Doctor reports local authentication hints, and tier routing skips workers missing authentication.
+- Corrected the v0.30.0 release record to reflect the merged PR and published tag.
+
 ## 0.30.0 — 2026-12-14
 
 ### Added

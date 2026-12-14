@@ -99,7 +99,7 @@ test('init proposes a found, unconfigured engine; the global file is untouched; 
   assert.match(r.out, /Engine found but not configured: gemini/);
   assert.match(r.out, /"command": "gemini"/);
   assert.match(r.out, /"result_path": "response"/);
-  assert.match(r.out, /Note: not verified: both test runs ended with exit 41/);
+  assert.match(r.out, /Note: not verified: worker isolation/);
   assert.match(r.out, /To add it: crew init --add-engine gemini/);
   assert.match(r.out, /Nothing was written\. An engine entry allows Crewgate to run that command/);
   assert.equal(fs.existsSync(cfgFile()), false);

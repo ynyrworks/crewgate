@@ -43,6 +43,7 @@ function resolve(cfg, tier, explicit, global, deps = {}) {
     const def = global.engines?.[engine];
     if (!explicit && !claude) {
       const why = !def?.worker ? 'no-worker' : !(deps.resolve || resolveCommand)(def.command) ? 'missing'
+        : engine === 'gemini' && require('./gemini').authHint() === 'missing' ? 'no-auth'
         : (deps.cooling || cooldown.cooling)(engine) ? 'cooling' : '';
       if (why) { skipped.push({ engine, why }); continue; }
     }
