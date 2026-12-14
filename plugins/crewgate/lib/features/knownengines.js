@@ -31,7 +31,7 @@ const KNOWN = {
     login: null,
     review: { command: 'gemini', args: ['--approval-mode', 'plan', '--skip-trust', '-o', 'json', '-p', 'Follow the instructions given on stdin.'], prompt: 'stdin', result: 'stdout', result_path: 'response' },
     verified: false,
-    note: 'not verified: both test runs ended with exit 41 (no GEMINI_API_KEY), so the output shape and read-only mode are unknown',
+    note: 'not verified: worker isolation and review output have not been confirmed',
   },
   grok: {
     worker: {
@@ -146,6 +146,10 @@ async function probe(name, command, template, file, env, cwd, ms, noLogin) {
     else res.versionReason = 'no-output';
   }
   if (noLogin) return res; // the login command touches an account: only `crew doctor` runs it
+  if (name === 'gemini') {
+    res.reason = 'gemini-' + require('../core/gemini').authHint(env);
+    return res;
+  }
   if (!template || !template.login) {
     res.reason = 'no-login-command';
     return res;

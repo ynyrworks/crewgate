@@ -446,7 +446,7 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 ## 加一個新的 AI 當 worker
 
 1. 用 `crew doctor` 偵測，再看 `crew init` 印的提議。確認後才執行 `crew init --add-engine grok`。若已有舊設定，依照列出的差異手動併入 worker 和 tiers。偵測不會啟用 worker。
-2. 用可丟棄的任務試跑 `crew task run <id> --engine grok`。Windows 的 Grok 1.0.92 只開放 Read、Edit、Write，編輯限目前目錄，沒有 shell，測試需另外跑。這是工具權限，無法保證作業系統層級隔離。AGY 1.5.28 即使開 `--sandbox` 仍能寫出目錄。Gemini 0.65.0 缺 GEMINI_API_KEY 時退出碼為 41，也沒有 thinking budget 旗標。這兩款的 worker 都未啟用。
+2. 用可丟棄的任務試跑 `crew task run <id> --engine grok`。Windows 的 Grok 1.0.92 只開放 Read、Edit、Write，編輯限目前目錄，沒有 shell，測試需另外跑。這是工具權限，無法保證作業系統層級隔離。AGY 1.5.28 即使開 `--sandbox` 仍能寫出目錄。Gemini CLI 0.65.0 在金鑰模式下未通過驗證，沒有執行寫入測試。這兩款的 worker 都未啟用。
 3. 自訂 CLI 時，在全域引擎項目加 `worker`。提示用 `prompt: "stdin"` 或傳入 `{prompt_file}`（預設檔案）。回報用 `result: "stdout"`，外層包裝可加 `result_path: "text"`，也可傳入 `{result_file}`（預設檔案）。JSON 報告需有 changes、tests、assumptions、realenv 四個非空字串。由 Crewgate 提交修改。`model_args: ["-m","{model}"]` 與 `effort_args: ["--effort","{effort}"]` 有值時才在 `{model_args}`、`{effort_args}` 展開，沒留位置則附加到末尾。Windows 需有 .cmd 或 .exe，只有 .ps1 不行。排班前先確認寫入範圍。
 
 ## 加一個新的 AI
@@ -498,7 +498,7 @@ crewgate 會組出提示詞（任務書、審查規則、diff），從標準輸�
 - `grok` 1.0.92，2026-11-29 在 Windows 上實測。在空資料夾做的小測試：提示放檔案與走標準輸入都可以；計畫模式（`--permission-mode plan`）擋下了提示要求的寫檔；加 `--output-format json` 時答案在 `text` 欄位；每次跑 29 到 54 秒。
 - 沒有加 `--reasoning-effort low` 時，透過 Crewgate 做的真實審查三次都沒有完成。用 `--max-turns 30`，約 10 分鐘後到達回合上限。用 `--max-turns 80`，grok 約 10 分鐘後自己停下（`stopReason: cancelled`），只留下一句開場白；有一次在異常大的提示上 80 秒就停了。計畫模式下 grok 仍會用唯讀工具讀取、搜尋儲存庫：一次在 Crewgate 之外的直接執行，為了 120 行的變更用了 45 個回合、64 次搜尋、49 次讀檔，約 11 分鐘。
 - 加上 `--reasoning-effort low`（內建定義現在就帶著它）後，透過 Crewgate 做的一次真實審查完成了：3 行的變更、42 秒、存下 0 個發現。這只是一次、而且是很小的變更；較大的變更沒有量測。grok 沒有回傳 JSON 陣列時，Crewgate 會說明原因並改用 Claude 審查員。Crewgate 自己對一次引擎執行的時間上限是 15 分鐘。
-- `gemini` 0.65.0**沒有驗證過**。每次執行都立刻以 exit 41 結束，因為沒有設 `GEMINI_API_KEY`，所以輸出格式與唯讀模式都不明，內建項目只是猜測。退回時 Crewgate 會顯示這個原因（例如 "When using Gemini API, you must specify the GEMINI_API_KEY environment variable. ... (exit 41)"）。
+- `gemini` 0.65.0 尚未驗證目錄隔離，內建 worker 維持停用。自行設定 worker 時，可用 `crew doctor` 檢查 Google 登入設定或 `~/.gemini/oauth_creds.json` 是否存在。Crewgate 不讀憑證內容，有效性由 CLI 驗證。未選登入方式且有 OAuth 快取時，自動使用 Google 登入。只有金鑰模式需要 `GEMINI_API_KEY`。若誤選金鑰模式，執行 `gemini` 後在 `/auth` 選「Login with Google」。缺少登入時，自動排班會跳過該引擎，明確指定時則在派工前停止。
 - `codex` 當審查員是預設項目，Crewgate 標記為已驗證。
 
 `crew doctor` 對每個引擎顯示：指令、找到的檔案、`<指令> --version` 的第一行，以及登入狀態，或「未檢查」加原因（例如「沒有已知的登入檢查指令」、「逾時」；目前只有 `codex` 有登入檢查指令 `codex login status`）。登入只由 `crew doctor` 檢查，`crew init` 與 `crew review run` 都不會，每次檢查最多 5 秒。
