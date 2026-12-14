@@ -481,7 +481,7 @@ function createApi(opts = {}) {
     const p = projectOr404(id);
     const cfg = config.load(p.path);
     const taskList = tasks.list(p.id).map((tk) => ({
-      id: tk.id, title: tk.title, role: tk.role, branch: tk.branch, state: tk.state, returns: tk.returns || 0,
+      id: tk.id, title: tk.title, role: tk.role, ...(tk.tier ? { tier: tk.tier, tier_reason: tk.tier_reason } : {}), branch: tk.branch, state: tk.state, returns: tk.returns || 0,
       created: tk.created, updated: tk.updated, history: Array.isArray(tk.history) ? tk.history : [],
       review: reviewStats(p.id, tk.id),
     }));

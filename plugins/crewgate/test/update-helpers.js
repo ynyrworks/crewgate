@@ -48,7 +48,7 @@ function fakeCli(dir, name, cfg, body) {
     body,
   ].join('\n'));
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+    fs.writeFileSync(path.join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${path.basename(script)}" %*\r\n`);
   } else {
     const sh = path.join(dir, name);
     fs.writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);

@@ -100,7 +100,18 @@ Per user (override the folder with `CREWGATE_HOME`). Not part of any repository.
 | `roles.*.model` | string |  | inherit, opus, sonnet, haiku or a full model id. | inherit、opus、sonnet、haiku 或完整模型 ID。 |
 | `roles.*.agent` | string |  | Agent name used for this role. | 此角色使用的 agent 名稱。 |
 | `roles.*.fallback` | string; one of `claude`, `none` |  | When the role's external engines fail: claude (use the Claude subagent) or none (stop with the error). | 角色的外部引擎都失敗時：claude（改用 Claude 子代理）或 none（報錯停止）。 |
-| `engines` | object | `{"codex":{"command":"codex","args":["exec","-s","read-only","--skip-git-repo-check","-"],"worker":{"args":["exec","-C","{cwd}","--sandbox","workspace-write","--skip-git-repo-check","--output-schema","{schema_file}","-o","{result_file}","{model_args}","Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for."],"model_args":["-m","{model}"],"prompt":"file","result":"file"}}}` | External review engines (for example a Codex CLI reviewer). Defined only here, never in a project: a project can only name an engine in roles.*.engine. | 外部審查引擎（例如 Codex CLI）。只能定義在這裡，專案設定無法定義；專案只能在 roles.*.engine 以名稱引用。 |
+| `tiers` | object |  | Opt in to worker routing by size. Omit to keep the existing workflow. | 啟用依大小派工。省略時維持原流程。 |
+| `tiers.*` | object |  | One of light, standard, deep, max. | 等級為 light、standard、deep、max。 |
+| `tiers.*.engines` | array of string |  | Ordered workers. Skip cooling engines. | 依序選擇 worker，略過冷卻中的引擎。 |
+| `claude_tiers` | object | `{"light":{"model":"haiku","effort":"low"},"standard":{"model":"sonnet","effort":"medium"},"deep":{"model":"opus","effort":"high"},"max":{"model":"opus","effort":"max"}}` | Worker model and effort by tier. | 各級 worker 模型及思考強度。 |
+| `claude_tiers.*` | object |  | One tier. | 單一等級。 |
+| `claude_tiers.*.model` | string |  | Worker model ID. | 實作者模型名稱。 |
+| `claude_tiers.*.effort` | string |  | Reasoning effort for this model. | 此模型的思考強度。 |
+| `engines.*.tiers` | object |  | Worker model and effort by tier. | 各級 worker 模型及思考強度。 |
+| `engines.*.tiers.*` | object |  | One tier. | 單一等級。 |
+| `engines.*.tiers.*.model` | string |  | Worker model ID. | 實作者模型名稱。 |
+| `engines.*.tiers.*.effort` | string |  | Reasoning effort for this model. | 此模型的思考強度。 |
+| `engines` | object | `{"codex":{"tiers":{"light":{"model":"gpt-6-luna","effort":"low"},"standard":{"model":"gpt-6.2-sol","effort":"medium"},"deep":{"model":"gpt-6.3-astra","effort":"high"},"max":{"model":"gpt-6.3-astra","effort":"xhigh"}},"command":"codex","args":["exec","-s","read-only","--skip-git-repo-check","-"],"worker":{"args":["exec","-C","{cwd}","--sandbox","workspace-write","--skip-git-repo-check","--output-schema","{schema_file}","-o","{result_file}","{model_args}","{effort_args}","Read the file {prompt_file} and follow it exactly. Your final message must be the JSON object it asks for."],"model_args":["-m","{model}"],"effort_args":["-c","model_reasoning_effort={effort}"],"prompt":"file","result":"file"}}}` | External review engines (for example a Codex CLI reviewer). Defined only here, never in a project: a project can only name an engine in roles.*.engine. | 外部審查引擎（例如 Codex CLI）。只能定義在這裡，專案設定無法定義；專案只能在 roles.*.engine 以名稱引用。 |
 | `engines.*` | object |  | One engine. | 單一引擎。 |
 | `engines.*.command` | string |  | Executable to run (resolved through PATH; on Windows .cmd and .bat files work too). | 要執行的程式（依 PATH 尋找；Windows 也支援 .cmd 與 .bat）。 |
 | `engines.*.args` | array of string |  | Arguments. Placeholders, also inside an element: {cwd}, {prompt_file}, {result_file}. An unknown placeholder is an error. By default the prompt is passed on stdin. | 參數。佔位符（也可寫在元素中間）：{cwd}、{prompt_file}、{result_file}。未知的佔位符會報錯。預設由標準輸入傳入提示內容。 |
@@ -110,8 +121,10 @@ Per user (override the folder with `CREWGATE_HOME`). Not part of any repository.
 | `engines.*.worker` | object |  | How `crew task run --engine <name>` starts this engine as a worker. Without it the engine cannot run tasks (only codex has one by default). | `crew task run --engine <name>` 如何把此引擎當作 worker 啟動。沒有這個欄位的引擎不能執行任務（預設只有 codex 有）。 |
 | `engines.*.worker.args` | array of string |  | Arguments handed to the process. Placeholders, also inside an element: {cwd} (the task worktree), {prompt_file}, {schema_file}, {result_file}. The element {model_args} stands for model_args (nothing when no --model is given). An unknown placeholder is an error. | 交給程序的參數。佔位符（也可寫在元素中間）：{cwd}（任務 worktree）、{prompt_file}、{schema_file}、{result_file}。元素 {model_args} 代表 model_args（沒給 --model 時什麼都不放）。未知的佔位符會報錯。 |
 | `engines.*.worker.model_args` | array of string |  | Arguments inserted at {model_args} only when --model is given; {model} is the model name (the other placeholders work too). Without a {model_args} element they are appended at the end. | 只有給了 --model 才會放在 {model_args} 位置的參數；{model} 是模型名稱（其他佔位符也可用）。args 沒有 {model_args} 元素時接在最後。 |
-| `engines.*.worker.prompt` | string; one of `stdin`, `file` |  | How the engine receives the prompt. task run currently supports only "file" (the path goes into {prompt_file}). | 引擎如何收到提示。task run 目前只支援 "file"（路徑放進 {prompt_file}）。 |
-| `engines.*.worker.result` | string; one of `stdout`, `file` |  | Where the engine leaves its final message. task run currently supports only "file" (the path in {result_file}; standard output is the fallback). | 引擎把最終訊息放在哪裡。task run 目前只支援 "file"（路徑為 {result_file}；找不到時退而讀標準輸出）。 |
+| `engines.*.worker.effort_args` | array of string |  | Insert at {effort_args} or append when effort is set. Use {effort} for the value. | 有指定強度時插入 {effort_args} 或附加到末尾，以 {effort} 代入強度。 |
+| `engines.*.worker.result_path` | string |  | Dot path to the report string or object in a JSON wrapper. | JSON 外層物件內報告字串或物件的點號路徑。 |
+| `engines.*.worker.prompt` | string; one of `stdin`, `file` |  | Prompt via stdin or file ({prompt_file}). | 提示由標準輸入或檔案（{prompt_file}）傳入。 |
+| `engines.*.worker.result` | string; one of `stdout`, `file` |  | Report via stdout or file ({result_file}). | 從標準輸出或檔案（{result_file}）讀取報告。 |
 | `board` | object | `{"show_text":false,"session_idle_minutes":30,"session_done_hours":6,"detect_closed_transcripts":false,"autostart":false}` | Board display options. | 看板顯示選項。 |
 | `board.show_text` | boolean | `false` | Show short redacted snippets (last prompt, last reply, session title) and the target of the current tool call (file, command, pattern) in the Sessions list. | 在工作階段清單顯示簡短的已遮罩片段（最後提示、最後回覆、工作階段標題）與目前工具呼叫的目標（檔案、指令、模式）。 |
 | `board.session_idle_minutes` | integer; min 1; max 1440 | `30` | Minutes without activity after which a Sessions entry shows as idle. | 工作階段超過這段分鐘數沒有動靜就顯示為閒置。 |
@@ -120,3 +133,13 @@ Per user (override the folder with `CREWGATE_HOME`). Not part of any repository.
 | `board.autostart` | boolean | `false` | Start the board when a Claude Code or Codex session starts and it is not running (the SessionStart hook spawns it detached and does not wait; a project with board.enabled false is skipped; the exact port is used, no search). Off by default: crewgate does not start a server you did not ask for. | 工作階段開始時若看板沒有在執行就自動啟動（SessionStart hook 以分離程序啟動、不等待；專案設定 board.enabled 為 false 時略過；只用指定的連接埠，不往上找）。預設關閉：crewgate 不會自行啟動你沒要求的伺服器。 |
 | `updates` | object | `{"check":true}` | Update notices. | 更新通知。 |
 | `updates.check` | boolean | `true` | Let the board ask GitHub (api.github.com, at most once a day, nothing about you or your projects is sent) whether a newer crewgate release exists and show a notice. Turn off to make no network request at all. | 讓看板向 GitHub（api.github.com，一天最多一次，不會送出任何關於您或專案的資料）查詢是否有較新的 crewgate 版本並顯示通知。關閉後完全不發出網路請求。 |
+
+## Worker tiers and automatic promotion / 等級與自動升級
+
+Add `{"tiers":{"standard":{"engines":["codex","claude"]}}}` globally to opt in. Unlisted tiers follow the worker roster. A failed worker or two send-backs raise the tier once, up to max. Quota limits trigger cooldown instead.
+在全域設定加入上述排班即可啟用。未列的等級沿用 worker 排班。執行失敗或同級退回兩次升一級，最高 max。額度不足只觸發冷卻。
+
+## Adding a new AI as a worker / 加一個新的 AI 當 worker
+
+Inspect the proposal before running `crew init --add-engine grok`. See [worker setup](GUIDE.md#adding-a-new-ai-as-a-worker) for permissions and the report format.
+確認提議後才執行 `crew init --add-engine grok`。權限與回報格式見[實作者設定](GUIDE.zh-TW.md#加一個新的-ai-當-worker)。

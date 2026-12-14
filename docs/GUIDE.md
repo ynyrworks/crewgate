@@ -456,13 +456,47 @@ engine fails (error, usage limit, timeout, no JSON in its output), crewgate prin
 Claude subagent dispatch instead, and records a `review.engine_fallback` event. Set `roles.<role>.fallback` to `none`
 to stop with the error instead (the default is `claude`).
 
+## Worker tiers and automatic promotion
+
+To opt in, merge the following into your global `~/.crewgate/config.json`. With no tier roster, existing tasks, dispatch and Codex arguments stay unchanged. Only worker tasks created after opt-in get a tier. Review and investigation roles keep their own settings.
+
+```json
+{
+  "tiers": {
+    "light":    { "engines": ["grok", "codex", "claude"] },
+    "standard": { "engines": ["codex", "claude"] },
+    "deep":     { "engines": ["claude", "codex"] },
+    "max":      { "engines": ["claude"] }
+  }
+}
+```
+
+| Tier | Codex | Grok | Claude |
+|---|---|---|---|
+| light | gpt-6-luna / low | grok-4.7-build-fast / low | haiku / low |
+| standard | gpt-6.2-sol / medium | grok-4.7 / low | sonnet / medium |
+| deep | gpt-6.3-astra / high | grok-4.7 / medium | opus / high |
+| max | gpt-6.3-astra / xhigh | grok-4.7 / high | opus / max |
+
+Pass the plan's size for this step to `crew task create --size small|medium|large` for light, standard (default) or deep. Use `--tier light|standard|deep|max` to override it. Omitted tiers use the worker roster. Override individual defaults in `engines.<name>.tiers.<tier>` or `claude_tiers.<tier>` with e.g. `{"model":"sonnet","effort":"high"}`. Check model availability on your account.
+
+Run `crew roles` or `crew doctor` for the effective engine, model and effort per tier. Missing commands, review-only engines and cooling accounts are skipped. Include Claude explicitly for a Claude fallback. When a worker hits a quota, Crewgate tries the next external worker only on a clean worktree with unchanged HEAD. Inspect partial changes before retrying. Explicit `--engine` pins a run even during cooldown. `--model` overrides that run's model.
+
+After an execution failure, a subagent stopping without a report, or two send-backs at a level, the next dispatch goes up one level, capped at max. Quota and local Git errors do not promote. The takeover limit still applies. See `task.tier_upgraded`, the board or `crew task show <id>`. Recheck `crew task show <id> --prompt --json` before dispatch. Use `crew task run <id>` for external engines. For Claude, pass the prompt and model to Agent and use the displayed effort where supported. Crewgate cannot force an Agent tool to honor effort.
+
+## Adding a new AI as a worker
+
+1. Run `crew doctor` and inspect the proposal from `crew init`. After approval run `crew init --add-engine grok`. If an older entry exists, compare the printed definitions and merge the worker and tiers manually. Detection never enables a worker.
+2. Try `crew task run <id> --engine grok` on a disposable task. Grok 1.0.92 on Windows uses Read, Edit and Write with current-directory edit rules. No shell, so run checks separately. This is tool permission control, not OS isolation. AGY 1.5.28 wrote outside the directory even with `--sandbox`. Gemini 0.65.0 exited 41 without GEMINI_API_KEY and has no thinking-budget CLI flag. Neither worker is enabled.
+3. For your own CLI, add `worker` inside its global engine entry. Use `prompt: "stdin"` or pass `{prompt_file}` (default file). Set `result: "stdout"` and optionally `result_path: "text"` for wrapped JSON, or use `{result_file}` (default file). The report must contain nonempty strings for changes, tests, assumptions and realenv. Crewgate commits the edits. Optional `model_args: ["-m","{model}"]` and `effort_args: ["--effort","{effort}"]` expand at `{model_args}` and `{effort_args}`, or append if absent. On Windows use a .cmd or .exe, not a .ps1-only wrapper. Verify the edit boundary before putting an engine on the roster.
+
 ## Adding a new AI
 
 Adding an AI as a reviewer or refuter never needs a change to Crewgate's code. There are two cases.
 
-**A known engine (`codex`, `gemini`, `grok`): three steps.**
+**A known engine (`codex`, `gemini`, `grok`, `agy`): three steps.**
 
-1. Run `crew doctor`. Its Engine lines show which of the three are installed.
+1. Run `crew doctor`. Its Engine lines show which engines are installed.
 2. Run `crew init --add-engine <name>`. It shows the entry it would add, then writes it under `engines` in the global config. It writes nothing if the command is not on `PATH`, and it never overwrites an existing entry that differs from its own (it prints both and keeps yours). `codex` is already in the default config, so there is nothing to add for it.
 3. Use it: `crew review run <task> --engine <name>`, or set `roles.reviewer.engine` (and `roles.refuter.engine`) to `<name>` in the project's `.claude/crew.json`.
 
@@ -496,7 +530,7 @@ Example, the entry `crew init --add-engine grok` writes:
 
 What is and is not supported:
 
-- A new engine works as **reviewer and refuter** only (`review run`, `review filter`, `plan review run`, `plan review filter`). A **worker** (`crew task run --engine <name>`) needs an `engines.<name>.worker` definition, and only `codex` has one.
+- Worker support requires a global `worker` definition.
 - Engines can only be defined in the **global** config. An `engines` block in a project's `.claude/crew.json` is ignored with a warning, and the project can only name an engine in `roles.*.engine`. The reason: an engine definition is a permission to run a command, and a cloned repository must not be able to grant itself that.
 - If an engine fails (error, timeout, no JSON in its output), Crewgate prints the reason and falls back to the Claude subagent, unless `roles.<role>.fallback` is `none`.
 

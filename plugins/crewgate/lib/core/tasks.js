@@ -11,6 +11,7 @@ const events = require('./events');
 const { redact, clean } = require('./redact');
 const { CrewError } = require('./errors');
 
+const tiers = require('./tiers');
 const STATES = ['created', 'dispatched', 'returned', 'reviewing', 'accepted', 'merged', 'cancelled'];
 const TRANSITIONS = {
   created: ['dispatched', 'cancelled'],
@@ -134,6 +135,7 @@ function createTask(projectId, input, opts = {}) {
   const task = {
     id,
     title: clean(title, 200),
+    ...tiers.initial(i.role || 'worker', i.size, i.tier),
     role: i.role || 'worker',
     branch: i.branch || '',
     worktree: i.worktree || '',
@@ -152,7 +154,7 @@ function createTask(projectId, input, opts = {}) {
   json.save(path.join(dir, 'task.json'), task);
   events.append(projectId, {
     type: 'task.created', src: opts.src || 'cli', session: opts.session, task: id,
-    data: { title: task.title, role: task.role }, key: id,
+    data: { title: task.title, role: task.role, ...(task.tier ? { tier: task.tier, reason: task.tier_reason } : {}) }, key: id,
   });
   return task;
 }
@@ -201,6 +203,7 @@ function eventType(from, to) {
 function transition(projectId, taskId, to, opts = {}) {
   if (!STATES.includes(to)) throw new CrewError('task.badState', { state: String(to) });
   let ev = null;
+  let promotion;
   const task = json.update(taskFile(projectId, taskId), {}, (t) => {
     if (!t.id) throw new CrewError('task.notFound', { id: taskId });
     const from = t.state;
@@ -211,6 +214,9 @@ function transition(projectId, taskId, to, opts = {}) {
     if (type === 'task.sent_back') {
       if ((t.returns || 0) >= max) throw new CrewError('task.takeover', { id: taskId, returns: t.returns || 0, max });
       t.returns = (t.returns || 0) + 1;
+      promotion = tiers.promote(t, 'two-send-backs');
+    } else if (to === 'returned' && opts.workerFailed) {
+      promotion = tiers.promote(t, 'missing-report');
     }
     const ts = new Date().toISOString();
     t.state = to;
@@ -221,7 +227,23 @@ function transition(projectId, taskId, to, opts = {}) {
     ev = { type, data: { ...(opts.data && typeof opts.data === 'object' ? opts.data : {}), from, to, returns: t.returns || 0, note: opts.note || '' }, key: `${t.id}:${t.history.length}` };
     return t;
   });
+  if (promotion) recordPromotion(projectId, taskId, promotion, opts.src);
   if (ev) events.append(projectId, { ...ev, src: opts.src || 'cli', session: opts.session, task: taskId, agent: opts.agent });
+  return task;
+}
+
+function recordPromotion(projectId, task, data, src = 'cli') {
+  events.append(projectId, { type: 'task.tier_upgraded', task, data, src });
+}
+
+function workerFailed(projectId, taskId, kind) {
+  let promotion;
+  const task = json.update(taskFile(projectId, taskId), {}, (t) => {
+    if (t.state === 'dispatched') promotion = tiers.promote(t, 'worker-' + kind);
+    if (promotion) t.updated = new Date().toISOString();
+    return t;
+  });
+  if (promotion) recordPromotion(projectId, taskId, promotion);
   return task;
 }
 
@@ -291,5 +313,5 @@ function readBrief(projectId, taskId) {
 module.exports = {
   STATES, TRANSITIONS, BRIEF_SECTIONS, REPORT_SECTIONS,
   estimateTokens, validateBrief, validateReport, createTask, load, list, findMarker,
-  transition, setFields, recordScopeTip, recordScopeBase, sendBack, recordReport, readReport, readBrief,
+  transition, workerFailed, setFields, recordScopeTip, recordScopeBase, sendBack, recordReport, readReport, readBrief,
 };

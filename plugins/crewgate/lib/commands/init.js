@@ -19,7 +19,7 @@ const SPEC = {
   },
 };
 
-// crew init --add-engine <name>: writes engines.<name> (the template's review definition) into the global config. Only this.
+// crew init --add-engine <name>: writes engines.<name> (the proposed engine definition) into the global config. Only this.
 async function addEngine(name, ctx) {
   const known = Object.keys(knownEngines.KNOWN);
   const entry = knownEngines.proposalFor(name);

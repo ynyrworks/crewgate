@@ -4,6 +4,7 @@
 // A template is one object per engine.
 //   command  executable looked up on PATH
 //   login    arguments of the login-state command (exit 0 = logged in), or null when none is known
+//   worker   opt-in worker template; candidate is an inactive probe recipe, never proposed
 //   review   the engine definition (same fields as engines.<name> in the global config) that works as reviewer and refuter
 //   verified true when `review` was run on a real machine; `note` says why not otherwise
 // Templates are never merged into the global config: they are for detection and proposals only.
@@ -20,6 +21,12 @@ const KNOWN = {
     verified: true,
   },
   gemini: {
+    workerNote: 'wf.doctor.workerGemini',
+    // Inactive candidates are deliberately excluded from proposalFor.
+    candidate: {
+      args: ['--approval-mode', 'auto_edit', '--sandbox', '{model_args}', '-o', 'json', '-p', 'Follow the instructions on stdin.'],
+      model_args: ['-m', '{model}'], prompt: 'stdin', result: 'stdout', result_path: 'response',
+    },
     command: 'gemini',
     login: null,
     review: { command: 'gemini', args: ['--approval-mode', 'plan', '--skip-trust', '-o', 'json', '-p', 'Follow the instructions given on stdin.'], prompt: 'stdin', result: 'stdout', result_path: 'response' },
@@ -27,10 +34,34 @@ const KNOWN = {
     note: 'not verified: both test runs ended with exit 41 (no GEMINI_API_KEY), so the output shape and read-only mode are unknown',
   },
   grok: {
+    worker: {
+      args: ['--permission-mode', 'dontAsk', '--tools', 'Read,Edit,Write', '--allow', 'Write(./**)', '--allow', 'Edit(./**)',
+        '--no-subagents', '{model_args}', '{effort_args}', '--output-format', 'json', '--prompt-file', '{prompt_file}'],
+      model_args: ['--model', '{model}'], effort_args: ['--reasoning-effort', '{effort}'],
+      prompt: 'file', result: 'stdout', result_path: 'text',
+    },
+    tiers: {
+      light: { model: 'grok-4.7-build-fast', effort: 'low' },
+      standard: { model: 'grok-4.7', effort: 'low' },
+      deep: { model: 'grok-4.7', effort: 'medium' },
+      max: { model: 'grok-4.7', effort: 'high' },
+    },
     command: 'grok',
     login: null,
     review: { command: 'grok', args: ['--permission-mode', 'plan', '--max-turns', '80', '--reasoning-effort', 'low', '--output-format', 'json', '--prompt-file', '{prompt_file}'], prompt: 'file', result: 'stdout', result_path: 'text' },
     verified: true,
+  },
+  agy: {
+    command: 'agy', login: null,
+    workerNote: 'wf.doctor.workerAgy',
+    review: { command: 'agy', args: ['--mode', 'plan', '--sandbox', '--output-format', 'json', '-p', 'Read {prompt_file} and follow its instructions.'], prompt: 'file', result_path: 'response' },
+    verified: false,
+    note: 'Review mode unverified. Worker disabled: --sandbox allowed edits outside the worktree.',
+    candidate: {
+      args: ['--mode', 'accept-edits', '--sandbox', '{model_args}', '{effort_args}', '--output-format', 'json', '--json-schema', '{schema_file}', '-p', 'Read {prompt_file} and follow its instructions.'],
+      model_args: ['--model', '{model}'], effort_args: ['--effort', '{effort}'],
+      prompt: 'file', result: 'stdout', result_path: 'structured_output',
+    },
   },
 };
 
@@ -153,7 +184,7 @@ async function detect({ cwd, env, engines, timeoutMs, noLogin } = {}) {
   }));
 }
 
-// The engines.<name> entry to propose for a known engine: its `review` definition, with prompt/result/result_path
+// Propose a review definition and only a tested worker. Include prompt/result/result_path
 // only where they differ from the defaults (stdin, stdout, none). -> object, or null for an unknown name.
 function proposalFor(name) {
   if (!Object.prototype.hasOwnProperty.call(KNOWN, name)) return null;
@@ -162,6 +193,7 @@ function proposalFor(name) {
   if (r.prompt && r.prompt !== 'stdin') entry.prompt = r.prompt;
   if (r.result && r.result !== 'stdout') entry.result = r.result;
   if (r.result_path) entry.result_path = r.result_path;
+  if (KNOWN[name].worker) Object.assign(entry, { worker: KNOWN[name].worker, tiers: KNOWN[name].tiers });
   return entry;
 }
 

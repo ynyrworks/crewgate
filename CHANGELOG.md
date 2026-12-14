@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 — 2026-12-14
+
+### Added
+
+- Opt-in worker tiers with model and reasoning effort, cooldown-aware routing, automatic promotion after failure or two send-backs, and task, board, roles and doctor output.
+- Grok Build as an optional edit-only worker via explicit engine installation. Worker definitions support stdin, JSON stdout wrappers and optional effort arguments. AGY and Gemini worker candidates stay disabled pending isolation and authentication checks.
+
 ## 0.29.0 — 2026-12-08
 
 One roster of engines for every role (`crew roles`), reviews on Codex by default when it is set up, an engine at its usage limit cools down and the next one takes over, and roles enforced by code instead of words. Plan and reasons: `docs/research/team-roles-plan.md`.

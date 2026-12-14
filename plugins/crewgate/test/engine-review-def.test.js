@@ -60,7 +60,7 @@ function setup(mode, def = {}, { viaCmd = false } = {}) {
   let command = process.execPath;
   let lead = [script, rec, mode, payload];
   if (viaCmd && process.platform === 'win32') {
-    command = u.writeFile(scratch, 'fake.cmd', `@"${process.execPath}" "${script}" "${rec}" ${mode} "${payload}" %*\r\n`);
+    command = u.writeFile(scratch, 'fake.cmd', `@"${process.execPath}" "%~dp0${path.basename(script)}" "%~dp0${path.basename(rec)}" ${mode} "%~dp0${path.basename(payload)}" %*\r\n`);
     lead = [];
   }
   const { args = [], ...more } = def;
